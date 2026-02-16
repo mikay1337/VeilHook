@@ -64,7 +64,7 @@ else()
 endif()
 
 target_compile_definitions(${PROJECT_NAME} PUBLIC VEIL_HOOK_COMPILED_LIB)
-target_link_libraries(${PROJECT_NAME} PUBLIC Zydis)
+target_link_libraries(${PROJECT_NAME} PUBLIC Zydis asmjit)
 target_include_directories(${PROJECT_NAME} 
     PUBLIC 
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

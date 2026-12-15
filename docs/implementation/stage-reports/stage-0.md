@@ -1,7 +1,7 @@
 # Stage 0 — Repository and engineering foundation
 
-- Status: **complete, awaiting owner review**
-- Date: 2026-12-15
+- Status: **locally complete and audited; awaiting hosted CI and owner review**
+- Date: 2026-12-15 (final audit 2026-12-16, §13)
 - Branch: `v2`
 - Scope: PRD §12 Stage 0 only. No Stage 1 work was started.
 
@@ -29,12 +29,15 @@ Acceptance criteria:
 - [x] Clean configure/build/test on Windows x64.
 - [x] No hook patching code.
 - [x] Public headers compile independently.
-- [x] CI reproduces the local build.
+- [~] CI reproduces the local build — the workflow has been validated locally
+      (gate steps, tidy, format, and the runner toolset/CMake versions), but
+      **no hosted GitHub Actions run exists**: the GitHub API reports 0
+      workflow runs for the repository and branch `v2` has never been pushed.
+      See §9, risk R1.
 - [x] Unsupported platforms fail clearly.
 
-The one criterion that is stated as met but **cannot be fully verified from this
-machine** is "CI reproduces the local build" — the workflow uses the same
-presets, but it has not executed on a GitHub runner. See §9, risk R1.
+The one criterion that cannot be verified from this machine is "CI reproduces
+the local build". It stays `[~]` until a real runner execution succeeds.
 
 ---
 
@@ -44,12 +47,36 @@ presets, but it has not executed on a GitHub runner. See §9, risk R1.
 |---|---|
 | OS | Windows 10.0.26200 (Windows 11 25H2 class build) |
 | CPU | 12th Gen Intel Core i5-12400F |
-| CMake | 4.3.1-msvc1 |
+| CMake (local default) | 4.3.1-msvc1 |
+| CMake (CI runner version, also validated locally) | 3.31.6 |
 | Ninja | 1.13.1 |
-| MSVC | 19.52.37032.0 (VS 18 Insiders, toolset 14.52.37025) |
+| MSVC (local default) | 19.52.37032.0 (VS 18 Insiders, toolset 14.52.37025) |
+| MSVC (CI runner toolset, also validated locally) | 19.44.35230.0 (toolset 14.44.35207) |
 | clang-cl | 22.1.3, target `x86_64-pc-windows-msvc` |
-| vcpkg | `C:\dev\vcpkg`, `VCPKG_ROOT` set |
+| clang-format | 20.1.8 (pinned, pre-commit and CI) |
+| clang-tidy | 22.1.8 (pinned, CI and audit) |
+| vcpkg | `C:\dev\vcpkg`, `VCPKG_ROOT` set, git HEAD at the manifest baseline |
 | Shell used | `cmd /c "call vcvars64.bat && ..."` from PowerShell |
+| Hosted CI | **none** — GitHub API reports 0 workflow runs; `v2` has never been pushed |
+
+### 2.1 Toolset version finding (MSVC 19.44 vs 19.52)
+
+The `windows-2022` runner image (version `20261207.389.1`) ships Visual Studio
+Enterprise 2022 17.14 with MSVC toolset **14.44** (compiler 19.44). Local
+development used VS 18 Insiders with toolset **14.52** (compiler 19.52). Two
+real portability defects appeared only on 14.44, and both were fixed:
+
+1. `Error::Category()` was `constexpr` while calling the exported, out-of-line
+   `CategoryOf()`. MSVC 19.52 accepts it; MSVC 19.44 rejects it with `C3615`
+   ("constexpr function cannot result in a constant expression"). `Category()`
+   is now non-`constexpr` (it could never be a constant expression anyway).
+2. With tests now compiled under the project's `/W4 /WX` policy (see §4.6),
+   MSVC 19.44 warns `C4127: conditional expression is constant` on the runtime
+   `if (platform_value == ... && arch_value == ...)` in `test_platform.cpp`,
+   because both accessors are `constexpr`. Changed to `if constexpr`.
+
+After those fixes the tree configures, builds and passes tests on toolset 14.44
+for MSVC, clang-cl and ASan, and on CMake 3.31.6 as well as 4.3.1 (§4.7).
 
 ---
 
@@ -104,10 +131,16 @@ Their useful content was folded into `windows.yml` (format and tidy jobs).
 |---|---|
 | `CMakeLists.txt` | Rewritten: options, target, public header FILE_SET, header checks, install/export, `.clangd` generation, stage summary. |
 | `CMakePresets.json` | Six configure/build/test presets; base preset sets the vcpkg toolchain from `VCPKG_ROOT`. |
-| `.github/workflows/windows.yml` | Rewritten: preset matrix, vcpkg setup, negative-control gate jobs (`gate`, `gate-x86`), format job, tidy job. See §12 for two defects found and fixed during review. |
+| `.github/workflows/windows.yml` | Rewritten: preset matrix, vcpkg setup, negative-control gate jobs (`gate`, `gate-x86`), format job, tidy job. See §12 for defects found and fixed during the audit. |
 | `.clang-tidy` | Added checks; two documented exclusions (see §7). |
 | `README.md` | Rewritten for Stage 0 status, presets, vcpkg behaviour, doc index. |
 | `cmake/snitch.cmake` | Pinned `v1.3.2` via FetchContent, `EXCLUDE_FROM_ALL`/`SYSTEM`, ASan flags on the `snitch` target. |
+| `include/VeilHook/Error.hpp` | `Error::Category()` made non-`constexpr` (it calls exported `CategoryOf`; MSVC 19.44 rejects the `constexpr` form with `C3615`). |
+| `tests/CMakeLists.txt` | Tests now link `VeilHook::cxx_flags` and `VeilHook::warnings`, so they compile under the project policy. |
+| `tests/test_platform.cpp` | Runtime `if` on two `constexpr` values changed to `if constexpr` (MSVC 19.44 `C4127` under `/WX`). |
+| `tests/test_export.cpp` | `find(...) != npos` changed to `contains(...)` for `readability-container-contains`. |
+| `CMakePresets.json` (formatting only) | Reformatted by the pre-commit clang-format hook; same six presets. |
+| `docs/adr/*.md` | `Owner approval: pending` added to 0002/0011 and normalised across all 11 ADRs. |
 
 ### 3.3 Added
 
@@ -190,19 +223,22 @@ developer environment was entered with `vcvars64.bat`. `out\build` and
 ### 4.1 Full preset matrix
 
 For each preset: `cmake --preset <p>`, `cmake --build --preset <p>`,
-`ctest --preset <p>`.
+`ctest --preset <p>`, `cmake --install out/build/<p> --prefix out/install/<p>`.
+The matrix was re-run from a deleted `out\build` and `out\install` after the
+audit fixes (2026-12-16).
 
-| Preset | configure | build | test | Result |
-|---|---|---|---|---|
-| `msvc-x64-debug` | 0 | 0 | 0 | 100% tests passed, 0 failed of 4 |
-| `msvc-x64-release` | 0 | 0 | 0 | 100% tests passed, 0 failed of 4 |
-| `msvc-x64-shared` | 0 | 0 | 0 | 100% tests passed, 0 failed of 5 |
-| `clang-cl-x64-debug` | 0 | 0 | 0 | 100% tests passed, 0 failed of 4 |
-| `msvc-x64-asan` | 0 | 0 | 0 | 100% tests passed, 0 failed of 4 |
-| `msvc-x64-no-vcpkg` | 0 | 0 | 0 | 100% tests passed, 0 failed of 4 |
+| Preset | configure | build | test | install | Result |
+|---|---|---|---|---|---|
+| `msvc-x64-debug` | 0 | 0 | 0 | 0 | 100% tests passed, 0 failed of 4 |
+| `msvc-x64-release` | 0 | 0 | 0 | 0 | 100% tests passed, 0 failed of 4 |
+| `msvc-x64-shared` | 0 | 0 | 0 | 0 | 100% tests passed, 0 failed of 5 |
+| `clang-cl-x64-debug` | 0 | 0 | 0 | 0 | 100% tests passed, 0 failed of 4 |
+| `msvc-x64-asan` | 0 | 0 | 0 | 0 | 100% tests passed, 0 failed of 4 |
+| `msvc-x64-no-vcpkg` | 0 | 0 | 0 | 0 | 100% tests passed, 0 failed of 4 |
 
 `msvc-x64-shared` runs a fifth executable because `test_export` is only built
-when the library is shared.
+when the library is shared. Every test TU now also compiles under the project's
+`/W4 /WX` and conformance flags (§4.6).
 
 ### 4.2 Test detail
 
@@ -276,10 +312,13 @@ Config   -> 0
 ### 4.5 Formatting and static analysis
 
 ```
-clang-format 20.1.8 --style=file --dry-run --Werror <14 files>  -> 0
+clang-format 20.1.8 --style=file --dry-run --Werror <15 files>  -> 0
+pre-commit 4.7.0 run --all-files (hook: clang-format v20.1.8)   -> 0
 clang-tidy 22.1.8 -p out/build/msvc-x64-debug --extra-arg=-Wno-unused-command-line-argument
     -header-filter='.*[\\/](include|src|tests)[\\/].*'
-    <3 sources + 4 test TUs>                                    -> 0
+    <3 sources + 3 test TUs>                                    -> 0
+clang-tidy 22.1.8 -p out/build/msvc-x64-shared ... tests/test_export.cpp
+                                                                 -> 0
 ```
 
 Formatting was verified with **20.1.8** specifically, because the local
@@ -287,6 +326,13 @@ toolchain ships 22.1.3 and the two disagree on single-line function bodies:
 22.1.3 accepts `{ return code_; }`, 20.1.8 rewrites it across three lines. CI
 pins 20.1.8, so 20.1.8 is treated as authoritative and the tree is formatted
 with it. A tree formatted only with 22.1.3 fails CI.
+
+The pre-commit hook (`mirrors-clang-format` rev `v20.1.8`) matches C++ **and
+JSON** files, so it also formats `CMakePresets.json` (and `vcpkg.json`). The
+first pre-commit run modified `CMakePresets.json`; that file is now formatted
+with 20.1.8 and the hook passes. The CI `format` job was widened to the same
+15 files (`*.cpp`, `*.hpp`, `*.json` in `include`, `src`, `tests`, `cmake`, plus
+the two root JSON manifests) so a tree cannot pass one and fail the other.
 
 clang-tidy had to be pinned to **22.1.8**, not the 20.1.8 the workflow
 originally named:
@@ -296,12 +342,42 @@ originally named:
 - `20.1.0` installs but cannot parse the MSVC 19.52 standard library headers;
   it aborts with `error STL1000: Unexpected compiler version, expected Clang 22
   or newer`.
-- `22.1.8` is the newest 22.x on PyPI and passes on this tree (exit 0). The
-  workflow now installs that version.
+- `22.1.8` is the newest 22.x on PyPI and passes on this tree (exit 0), against
+  both the 14.52 and 14.44 toolset headers. The workflow installs that version.
 
 This is a separate axis from clang-format: the formatter is pinned to 20.1.8
 because the `.clang-format` output is version-sensitive; the linter is pinned to
 22.1.8 because older releases cannot read this toolset's headers.
+
+`tests/test_export.cpp` is built only in the shared configuration, so it is
+absent from the debug compile database and was previously linted against guessed
+flags. It is now linted against `msvc-x64-shared`'s database, and its two
+`find(...) != std::string::npos` checks were changed to `contains(...)` to
+satisfy `readability-container-contains`.
+
+### 4.6 Tests compile under the project policy
+
+Tests now link `VeilHook::cxx_flags` and `VeilHook::warnings` alongside
+`VeilHook::VeilHook`, so the test TUs receive `/Zc:__cplusplus`, `/permissive-`,
+`/utf-8`, `/W4 /WX` and the rest of the policy. Previously only the library and
+header checks did. All six presets and both 14.44 configurations build clean
+under it after the `C4127` fix described in §2.1.
+
+### 4.7 Runner-version validation (local emulation of the CI environment)
+
+No hosted CI run exists (R1), so the runner's tool versions were emulated
+locally:
+
+| Runner configuration | Local emulation | Result |
+|---|---|---|
+| MSVC toolset 14.44 | `VCToolsVersion=14.44.35207`, debug+shared | configure 0, build 0, 5/5 tests |
+| MSVC toolset 14.44, clang-cl | `VCToolsVersion=14.44.35207`, `clang-cl` | configure 0, build 0, 4/4 tests |
+| MSVC toolset 14.44, ASan | `VCToolsVersion=14.44.35207`, ASan ON | configure 0, build 0, 4/4 tests |
+| CMake 3.31.6 | pip `cmake==3.31.6`, presets + manual debug/clang-cl | all 0, 4/4 tests each |
+| clang-tidy 22.1.8 vs 14.44 headers | tidy over 7 debug TUs + shared export TU | 0 / 0 |
+
+The `windows-2022` image also ships LLVM 20.1.8, which could not be installed
+locally (local is 22.1.3); that single axis remains unverified until CI runs.
 
 ---
 
@@ -354,11 +430,15 @@ directly-invoked ASan test executable fails with `0xC0000135`.
 
 ### 5.4 Unsupported configurations are rejected
 
-| Attempt | Exit | Diagnostic |
+All three were re-run during the audit as the exact PowerShell scripts
+extracted from the workflow YAML, under `vcvars32.bat` (x86) and `vcvars64.bat`
+(x64); each script exits 0.
+
+| Attempt | Configure exit | Diagnostic |
 |---|---|---|
-| `-A Win32` (x86) | 1 | `VeilHook Stage 0 supports Windows x64 only. Detected target: windows / 'X86'.` |
-| plain `clang++` | 1 | `VeilHook Stage 0 supports the Windows MSVC ABI toolchains only (MSVC or clang-cl). Detected compiler: Clang 22.1.3.` |
-| `-A Win32 -DVEILHOOK_ALLOW_UNSUPPORTED_PLATFORM=ON` | 0 | warning emitted; `fully supported : FALSE` |
+| x86 developer environment, `-G Ninja` | 1 | `VeilHook Stage 0 supports Windows x64 only. Detected target: windows / 'X86'.` |
+| plain `clang++` in the x64 environment | 1 | `VeilHook Stage 0 supports the Windows MSVC ABI toolchains only (MSVC or clang-cl). Detected compiler: Clang 22.1.3.` |
+| x86, `-DVEILHOOK_ALLOW_UNSUPPORTED_PLATFORM=ON -DVEILHOOK_BUILD_TESTS=OFF` | 0 | warning emitted; `fully supported : FALSE` |
 
 The third row is the documented escape hatch: it configures, but it does not
 claim support, and the compile-time capability model reports `false`.
@@ -466,17 +546,19 @@ two exclusions:
 
 ## 9. Unresolved decisions and risks
 
-| Id | Item | Impact | Mitigation / next step |
-|---|---|---|---|
-| R1 | **CI has not run.** The workflow uses the same presets as local, but no GitHub runner execution has been observed. | "CI reproduces the local build" is structurally true, empirically unverified. | Push `v2` and read the five job results before accepting Stage 0. |
-| R2 | **Toolset is not pinned in CI.** `windows-2022` supplies whatever MSVC it ships. ADR 0001 previously claimed pinning; that claim was wrong and has been corrected. | A toolset update can change `/std:c++latest` behaviour with no diff. | Pin the toolset explicitly, or accept and document the drift. Owner decision. |
-| R3 | **clang-format version skew.** Local 22.1.3 vs CI 20.1.8; they disagree on formatting. | A developer formatting locally with 22.1.3 produces a tree that fails CI. | Tree is formatted with 20.1.8. Consider pinning the formatter version or running the existing pre-commit hook (see R8). |
-| R3b | **clang-tidy must be 22.1.8, not 20.1.8.** The original workflow pinned a version that does not exist on PyPI; 20.1.0 cannot read the MSVC 19.52 STL headers. | The tidy job would fail before linting anything. | Fixed: the workflow installs 22.1.8, verified at exit 0 (§4.5). |
-| R4 | **`Error` messages are non-owning `string_view`.** | A dynamically formatted message dangles. Documented in `public-api.md` §4. | Stage 5 should add an owning variant or forbid formatting into `Error`. |
-| R5 | **`Capability` is a bitmask enum, which two analyzers dislike.** | Further lint suppressions may be needed as checks change. | Current exclusions are documented with reasons in `.clang-tidy`. |
-| R6 | **No ASan preset for clang-cl or shared.** | Sanitizer coverage is static-only, MSVC-only. | Add presets when a defect class requires them; not a Stage 0 blocker. |
-| R7 | **Legacy `thirdparty/asmjit` and `thirdparty/zydis` submodules remain** but are not referenced by the build. | Dead weight; a reader may assume they are used. | Decide in Stage 2 whether to consume them via submodule or via vcpkg (surviving body of work suggests asmjit is optional/test-only). |
-| R8 | **`.pre-commit-config.yaml` exists but was not executed.** | Hooks may be stale relative to the new tree. | Run `pre-commit run --all-files` once, or delete the config. |
+| Id | Item | Status | Impact | Mitigation / next step |
+|---|---|---|---|---|
+| R1 | **Hosted CI has never run.** GitHub API: 0 workflow runs for the repo; `v2` has no upstream. All CI behavior is local emulation. | **Open — blocker for CI criterion** | "CI reproduces the local build" is structurally true, empirically unverified. | Push `v2` and read all five job results before accepting Stage 0. |
+| R2 | **Toolset is not pinned in CI.** `windows-2022` currently ships MSVC 14.44; local is 14.52. Two real 14.44 defects were found and fixed during audit (§2.1). | Open | A future runner toolset update can change behaviour with no diff. | Pin the toolset explicitly, or accept and document the drift. Owner decision. |
+| R3 | **clang-format version skew.** Local 22.1.3 vs pinned 20.1.8; they disagree on formatting. | Open (mitigated) | Formatting locally with 22.1.3 produces a tree that fails CI. | Tree formatted with 20.1.8; pre-commit now runs and passes; CI `format` checks the same 15 files. |
+| R3b | **clang-tidy pinning.** 20.1.8 does not exist on PyPI; 20.1.0 cannot parse MSVC 19.52 headers. | **Resolved** | Tidy job would have failed before linting. | Workflow installs 22.1.8; verified exit 0 on 14.52 and 14.44 headers (§4.5). |
+| R4 | **`Error` messages are non-owning `string_view`.** | Open | A dynamically formatted message dangles. Documented in `public-api.md` §4. | Stage 5 should add an owning variant or forbid formatting into `Error`. |
+| R5 | **`Capability` is a bitmask enum, which two analyzers dislike.** | Open (accepted) | Further lint suppressions may be needed as checks change. | Exclusions documented with reasons in `.clang-tidy`. |
+| R6 | **No ASan preset for clang-cl or shared.** | Open (accepted) | Sanitizer coverage is static-only, MSVC-only. | Add presets when a defect class requires them; not a Stage 0 blocker. |
+| R7 | **Legacy `thirdparty/asmjit` and `thirdparty/zydis` submodules remain** initialized and pinned, but are not referenced by the build, vcpkg, or CI. | Open | Dead weight; a reader may assume they are used. | Decide in Stage 2 whether to consume them via submodule or via vcpkg (surviving body of work suggests asmjit is optional/test-only). |
+| R8 | **`.pre-commit-config.yaml` existed but was never executed.** | **Resolved** | Hook config was stale; it reformatted `CMakePresets.json`. | Executed: pre-commit 4.7.0, hook passes (exit 0), `CMakePresets.json` formatted; CI `format` scope aligned. |
+| R9 | **LLVM 20.1.8 on the runner is unverified.** Local clang-cl is 22.1.3; 20.1.8 could not be installed locally. | Open | The `clang-cl-x64-debug` job could fail on an LLVM 20-specific issue. | First CI run will answer this. |
+| R10 | **Stale GitHub workflow registrations.** The repo still registers 10 old workflows from `main` (including deleted files) until the first push updates them. | Open (cosmetic) | Confusing Actions list; disabled/deleted workflow entries. | Resolved automatically by pushing `v2`; no code change needed. |
 
 ---
 
@@ -487,44 +569,162 @@ two exclusions:
 - No Stage 1 work: no memory interface, no protection RAII, no near allocation.
 - No `Capability` bits are advertised, including memory and instruction bits,
   so a caller cannot discover a feature that does not exist.
-- ADRs `0003`–`0011` are `Proposed`; they describe intended design and contain
-  no implementation evidence, because none exists yet.
+- ADRs `0001`-`0011` are all `Proposed` with `Owner approval: pending`; the
+  later-stage ones describe intended design and contain no implementation
+  evidence, because none exists yet.
 
 ---
 
 ## 11. Recommendation
 
-Stage 0 is complete and green on every configuration the project claims to
-support, with negative controls proving the checks have teeth. It should be
-reviewed for:
+Stage 0 is locally complete and green on every configuration the project claims
+to support, with negative controls proving the checks have teeth. It is **not**
+ready to exit: hosted CI has never run (R1), so the acceptance criterion "CI
+reproduces the local build" remains `[~]`. See §13.5 for the exit sequence.
+
+Items for owner review:
 
 1. The eleven `Proposed` ADRs — particularly whether `0011` (platform model) is
    an acceptable addition beyond the prescribed ten.
-2. R1: whether CI evidence is required before Stage 0 is accepted.
+2. R1: hosted CI evidence is required before Stage 0 is accepted.
 3. R2 and R3: whether toolset and formatter versions should be pinned now.
 
 Stage 1 must not begin until this report is reviewed.
 
 ---
 
-## 12. CI workflow fixes made during review of this report
+## 12. CI workflow fixes made during the final audit
 
-Reading the workflow against the runner image it targets turned up two defects
-that would have failed the first CI run. Both were fixed before this report was
-finalized, and neither has been observed on a real runner yet (R1).
+Reading the workflow against the runner image it targets (`windows-2022`,
+image `20261207.389.1`: VS 17.14, MSVC 14.44, CMake 3.31.6, LLVM 20.1.8)
+turned up defects that would have failed the first hosted CI run. All were
+fixed and re-verified locally; none has been observed on a real runner yet (R1).
 
 1. **The `gate` job named a generator the runner does not have.** It ran
    `cmake ... -G "Visual Studio 18 2026" -A Win32` on a `windows-2022` runner,
    which ships Visual Studio 17, not 18. The x86 checks are now a separate
    `gate-x86` job that selects an x86 developer environment with
-   `ilammy/msvc-dev-cmd@v1` (`arch: x86`) and configures with `-G Ninja`. That
-   was verified locally under `vcvars32.bat`: x86 configure exits 1 with the
-   expected diagnostic, and the opt-in build exits 0 while reporting
-   `fully supported : FALSE`.
+   `ilammy/msvc-dev-cmd@v1` (`arch: x86`) and configures with `-G Ninja`.
 
-2. **The `tidy` job pinned a clang-tidy version that does not exist.** See §4.5:
-   it now installs 22.1.8, which was verified to pass on this tree. The `format`
-   job keeps 20.1.8, which is the version that defines the tree's formatting.
+2. **The gate jobs' PowerShell output check was always true.** `Tee-Object
+   -Variable output` stores an **array of lines**, and `$output -notmatch
+   'pattern'` returns the non-matching lines (truthy) instead of a boolean, so
+   the step threw even when the diagnostic matched. Fixed by joining:
+   `($output -join "`n") -notmatch '...'`. The three gate steps were extracted
+   from the YAML and executed verbatim under the x64 and x86 developer
+   environments: all three exit 0.
+
+3. **The gate steps relied on default native-command error handling.** If a
+   runner image enables `$PSNativeCommandUseErrorActionPreference`, the
+   expected-failure configure would throw before `$LASTEXITCODE` is inspected.
+   Each negative-control step now sets it to `$false` explicitly.
+
+4. **The `tidy` job pinned a clang-tidy version that does not exist.** See §4.5:
+   it now installs 22.1.8.
+
+5. **The `tidy` job linted `test_export.cpp` against the wrong database.**
+   `test_export.cpp` is built only in the shared configuration, so it is not in
+   the debug compile database. The job now configures both presets and lints the
+   debug set against `msvc-x64-debug` and `test_export.cpp` against
+   `msvc-x64-shared`. `test_export.cpp` also had two real lint violations
+   (`find(...) != npos`); fixed to `contains(...)`.
+
+6. **The `tidy` job failed on a fresh runner with missing `.modmap` files.**
+   Ninja's MSVC compile database references `@...obj.modmap` response files
+   that only exist after a build; a configure-only job aborts with `no such file
+   or directory: '@CMakeFiles\...obj.modmap'`. The job now builds both
+   configurations before running clang-tidy. Verified in a fresh build
+   directory: tidy failed before the build and passed (exit 0) after it.
+
+7. **The `format` job checked fewer files than pre-commit.** The pre-commit
+   clang-format hook matches C++ and JSON files, so it formats
+   `CMakePresets.json` and `vcpkg.json`; the CI job only checked
+   `include,src,tests` `*.cpp/*.hpp`. Widened to the same 15 files.
 
 The job list is now `build`, `gate`, `gate-x86`, `format`, `tidy`; the workflow
-parses as valid YAML with those five jobs.
+parses as valid YAML with those five jobs, and the extracted `format` and `tidy`
+scripts both exit 0 locally.
+
+---
+
+## 13. Final audit (2026-12-16)
+
+### 13.1 ADR numbering and status
+
+| # | File | PRD §11.3 slot | Status | Owner approval |
+|---|---|---|---|---|
+| 0001 | `0001-cpp-standard-and-toolchain.md` | prescribed | Proposed | pending |
+| 0002 | `0002-error-model.md` | prescribed | Proposed | pending |
+| 0003 | `0003-memory-abstraction.md` | prescribed | Proposed | pending |
+| 0004 | `0004-decoder-and-relocator.md` | prescribed | Proposed | pending |
+| 0005 | `0005-patch-transaction.md` | prescribed | Proposed | pending |
+| 0006 | `0006-thread-coordination.md` | prescribed | Proposed | pending |
+| 0007 | `0007-hook-registry-and-dispatch.md` | prescribed | Proposed | pending |
+| 0008 | `0008-callback-lifetime-and-reclamation.md` | prescribed | Proposed | pending |
+| 0009 | `0009-foreign-hook-adapters.md` | prescribed | Proposed | pending |
+| 0010 | `0010-breakpoint-architecture.md` | prescribed | Proposed | pending |
+| 0011 | `0011-platform-and-capability-model.md` | addition (beyond the ten) | Proposed | pending |
+
+All eleven files exist, titles match file numbers, and every file carries
+`Status: **Proposed**` and `Owner approval: pending`. Two ADRs (`0002`, `0011`)
+were missing the approval line and eight used the wording "not requested yet";
+all were normalised to `pending`. No ADR is `Accepted` or `Rejected`; no ADR
+was accepted on the owner's behalf.
+
+### 13.2 Dependencies and submodules
+
+- `vcpkg.json`: `dependencies: []`, `builtin-baseline
+  39e7b2243343cb39d153a759239dc6a9dfa1f705`. Local `C:\dev\vcpkg` git HEAD is
+  exactly that commit. Manifest mode runs on configure (`-- Running vcpkg
+  install`); no ports are installed.
+- `cmake/snitch.cmake` fetches Snitch `v1.3.2` pinned by git tag; it is
+  test-only, `EXCLUDE_FROM_ALL`, `SYSTEM`, and not installed.
+- `thirdparty/asmjit` (commit `32b5f78`, branch master) and `thirdparty/zydis`
+  (commit `04793b1`, tag `v4.0.0-80-g04793b1`) are initialized submodules, but
+  **nothing in the build, vcpkg manifest, source, tests, or CI references
+  them** (only a comment in `vcpkg.json` mentions Stage 2/8). They are not
+  removed; decision deferred to Stage 2 (R7).
+
+### 13.3 Hosted CI status
+
+`gh` is not installed on this machine, so the GitHub REST API was queried:
+
+```
+GET /repos/mikay1337/VeilHook/actions/runs       -> total_count: 0
+GET /repos/mikay1337/VeilHook/actions/workflows  -> 10 workflows, all from main
+```
+
+Branch `v2` has no upstream and has never been pushed. **There are no run IDs
+or hosted job results to record.** Local validation (§4, §12) is the only
+evidence; hosted CI validation is zero. The CI acceptance criterion stays `[~]`.
+
+### 13.4 Audit checklist
+
+| Task | Result |
+|---|---|
+| ADR numbering/statuses vs PRD | 10 prescribed files match; 0011 flagged addition; all Proposed |
+| All ADRs owner-approval pending | Yes, 11/11 (two lines added, eight normalised) |
+| Local Stage 0 tests | 6 presets: configure/build/test/install all 0; 4/4 or 5/5 passed |
+| Pre-commit hooks executed | pre-commit 4.7.0, `run --all-files` exit 0 after formatting `CMakePresets.json` |
+| clang-format / clang-tidy versions | format 20.1.8 (pinned), tidy 22.1.8 (pinned); local defaults 22.1.3 noted as skew |
+| MSVC toolset version documented | Local 14.52.37025 / 19.52.37032; runner 14.44 / 19.44; both validated (§2.1) |
+| Unused submodules/dependencies | asmjit + zydis initialized but unused; vcpkg empty at pinned baseline; Snitch pinned test-only |
+| CI workflow configuration errors | 7 defects found and fixed (§12); YAML valid, 5 jobs |
+| x64/x86 job environments | x64 jobs use `arch: x64`; `gate-x86` uses `arch: x86` + `-G Ninja`, no hardcoded VS generator |
+| Stage report/roadmap updated | This section; roadmap CI criterion `[~]` |
+
+### 13.5 Stage 0 exit recommendation
+
+**Do not exit Stage 0 yet.** Everything locally verifiable is green, and the
+portability defects that would have broken the first hosted run have been
+fixed, but the acceptance criterion "CI reproduces the local build" has no
+hosted evidence: there are zero workflow runs. Recommended sequence:
+
+1. Push `v2` to `origin` and observe all five jobs on a real `windows-2022`
+   runner (resolves R1, R9).
+2. Owner reviews the eleven `Proposed` ADRs (notably 0011 as an addition) and
+   decides R2 (toolset pinning).
+3. Re-run this audit's checklist against the hosted results; only then mark the
+   CI criterion `[x]` and sign off Stage 0.
+
+Stage 1 has not been started.

@@ -11,8 +11,10 @@ reviewing dependencies and evidence.
 
 ## Stage 0 — Repository and engineering foundation
 
-Status: `[~]` complete and green locally; awaiting owner review and the first CI
-run (report risk R1). Stage 1 must not start until this is signed off.
+Status: `[~]` complete and green locally; audited 2026-12-16. Hosted CI has
+never run (GitHub reports 0 workflow runs; `v2` has not been pushed), so the CI
+acceptance criterion remains `[~]`. Awaiting owner review and the first hosted
+CI run (report risk R1). Stage 1 must not start until this is signed off.
 
 - [x] CMake project, C++23 configuration
 - [x] Compiler/platform/architecture detection and gate
@@ -22,7 +24,8 @@ run (report risk R1). Stage 1 must not start until this is signed off.
 - [x] Error/result foundation
 - [x] Platform capability model
 - [x] Header self-containment checks
-- [x] CI for Windows x64
+- [x] CI for Windows x64 (workflow written and locally validated, including
+      emulation of the runner's MSVC 14.44 and CMake 3.31.6; no hosted run yet)
 - [x] vcpkg manifest with pinned baseline (empty dependency set: Stage 0 has no
       third-party runtime dependency, so the manifest locks nothing yet. It
       exists so that Stage 2's Zydis addition is a one-line change with a

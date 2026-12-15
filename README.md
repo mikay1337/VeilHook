@@ -24,8 +24,8 @@ implementation.
 |---|---|
 | OS | Windows x64 user-mode, in-process |
 | Language | C++23 |
-| Toolchains | MSVC (tested in CI), clang-cl (tested in CI) |
-| Shared / static | Both, both exercised in CI |
+| Toolchains | MSVC and clang-cl (both in the CI matrix; hosted CI has not run yet) |
+| Shared / static | Both; the shared build adds the export/import test |
 
 Any other platform, architecture or compiler is a **hard configure error**, not
 a build that quietly produces a library nobody tested. See

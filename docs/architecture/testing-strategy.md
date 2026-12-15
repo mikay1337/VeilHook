@@ -79,6 +79,9 @@ set is:
 - `msvc-x64-shared` — exercises the export/import path.
 - `clang-cl-x64-debug` — MSVC ABI, LLVM frontend.
 - `msvc-x64-asan` — address sanitizer.
+- `msvc-x64-no-vcpkg` — the same build without the vcpkg toolchain.
 
-Plus non-build jobs: `clang-format`, `clang-tidy`, and a gate job that asserts
-unsupported configurations are *rejected*.
+Plus non-build jobs: `clang-format`, `clang-tidy`, and two gate jobs
+(`gate`, `gate-x86`) that assert unsupported configurations are *rejected* and
+that the opt-in escape hatch does not claim support. Hosted CI has not run yet
+at the time of writing (see Stage 0 report, risk R1).

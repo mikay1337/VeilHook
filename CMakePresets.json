@@ -25,7 +25,10 @@
       "description": "Stage 0 supported configuration",
       "inherits": "base",
       "generator": "Ninja",
-      "architecture": { "value": "x64", "strategy": "external" },
+      "architecture": {
+        "value": "x64",
+        "strategy": "external"
+      },
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "VEILHOOK_BUILD_TESTS": "ON"
@@ -77,28 +80,72 @@
     }
   ],
   "buildPresets": [
-    { "name": "msvc-x64-debug", "configurePreset": "msvc-x64-debug" },
-    { "name": "msvc-x64-release", "configurePreset": "msvc-x64-release" },
-    { "name": "msvc-x64-shared", "configurePreset": "msvc-x64-shared" },
-    { "name": "clang-cl-x64-debug", "configurePreset": "clang-cl-x64-debug" },
-    { "name": "msvc-x64-asan", "configurePreset": "msvc-x64-asan" },
-    { "name": "msvc-x64-no-vcpkg", "configurePreset": "msvc-x64-no-vcpkg" }
+    {
+      "name": "msvc-x64-debug",
+      "configurePreset": "msvc-x64-debug"
+    },
+    {
+      "name": "msvc-x64-release",
+      "configurePreset": "msvc-x64-release"
+    },
+    {
+      "name": "msvc-x64-shared",
+      "configurePreset": "msvc-x64-shared"
+    },
+    {
+      "name": "clang-cl-x64-debug",
+      "configurePreset": "clang-cl-x64-debug"
+    },
+    {
+      "name": "msvc-x64-asan",
+      "configurePreset": "msvc-x64-asan"
+    },
+    {
+      "name": "msvc-x64-no-vcpkg",
+      "configurePreset": "msvc-x64-no-vcpkg"
+    }
   ],
   "testPresets": [
     {
       "name": "test-common",
       "hidden": true,
-      "output": { "outputOnFailure": true },
+      "output": {
+        "outputOnFailure": true
+      },
       "execution": {
         "noTestsAction": "error",
         "stopOnFailure": true
       }
     },
-    { "name": "msvc-x64-debug", "inherits": "test-common", "configurePreset": "msvc-x64-debug" },
-    { "name": "msvc-x64-release", "inherits": "test-common", "configurePreset": "msvc-x64-release" },
-    { "name": "msvc-x64-shared", "inherits": "test-common", "configurePreset": "msvc-x64-shared" },
-    { "name": "clang-cl-x64-debug", "inherits": "test-common", "configurePreset": "clang-cl-x64-debug" },
-    { "name": "msvc-x64-asan", "inherits": "test-common", "configurePreset": "msvc-x64-asan" },
-    { "name": "msvc-x64-no-vcpkg", "inherits": "test-common", "configurePreset": "msvc-x64-no-vcpkg" }
+    {
+      "name": "msvc-x64-debug",
+      "inherits": "test-common",
+      "configurePreset": "msvc-x64-debug"
+    },
+    {
+      "name": "msvc-x64-release",
+      "inherits": "test-common",
+      "configurePreset": "msvc-x64-release"
+    },
+    {
+      "name": "msvc-x64-shared",
+      "inherits": "test-common",
+      "configurePreset": "msvc-x64-shared"
+    },
+    {
+      "name": "clang-cl-x64-debug",
+      "inherits": "test-common",
+      "configurePreset": "clang-cl-x64-debug"
+    },
+    {
+      "name": "msvc-x64-asan",
+      "inherits": "test-common",
+      "configurePreset": "msvc-x64-asan"
+    },
+    {
+      "name": "msvc-x64-no-vcpkg",
+      "inherits": "test-common",
+      "configurePreset": "msvc-x64-no-vcpkg"
+    }
   ]
 }

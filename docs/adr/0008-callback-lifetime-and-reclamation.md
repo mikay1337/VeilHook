@@ -3,7 +3,7 @@
 - Status: **Proposed**
 - Date: 2026-12-15
 - Stage: 5–6
-- Owner approval: not requested yet
+- Owner approval: pending
 
 ## Context
 

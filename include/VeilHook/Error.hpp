@@ -158,7 +158,11 @@ class VEILHOOK_API Error
     return code_;
   }
 
-  VEILHOOK_NODISCARD constexpr auto Category() const noexcept -> ErrorCategory
+  // Not constexpr: it unconditionally calls the exported, out-of-line
+  // CategoryOf, so no invocation can be a constant expression. MSVC 19.52
+  // accepts the constexpr form, but MSVC 19.44 (the windows-2022 runner
+  // toolset) rejects it with C3615.
+  VEILHOOK_NODISCARD auto Category() const noexcept -> ErrorCategory
   {
     return CategoryOf(code_);
   }

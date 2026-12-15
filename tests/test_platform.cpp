@@ -41,7 +41,10 @@ TEST_CASE("Abi follows from platform and architecture", "[platform]")  // NOLINT
   const auto platform_value = CurrentPlatform();
   const auto arch_value = CurrentArchitecture();
 
-  if (platform_value == Platform::Windows && arch_value == Architecture::X64)
+  // Both values are constexpr, so a runtime `if` makes the condition a
+  // constant expression and MSVC 19.44 warns C4127 (treated as an error).
+  if constexpr (platform_value == Platform::Windows &&
+                arch_value == Architecture::X64)
   {
     CHECK(CurrentAbi() == Abi::Win64);
   }

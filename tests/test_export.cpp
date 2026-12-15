@@ -31,8 +31,8 @@ TEST_CASE("Exported Error::ToString resolves through the DLL",
   const Error error{ErrorCode::HookNotFound, "missing"};
   const auto text = error.ToString();
 
-  CHECK(text.find("HookNotFound") != std::string::npos);
-  CHECK(text.find("missing") != std::string::npos);
+  CHECK(text.contains("HookNotFound"));
+  CHECK(text.contains("missing"));
 }
 
 TEST_CASE("Exported platform queries resolve through the DLL",

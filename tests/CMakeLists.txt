@@ -33,7 +33,8 @@ foreach (test_source IN LISTS VEILHOOK_TEST_SOURCES)
     add_executable(${exe_name} "${test_source}")
 
     target_link_libraries(${exe_name}
-        PRIVATE VeilHook::VeilHook snitch::snitch)
+        PRIVATE VeilHook::VeilHook VeilHook::cxx_flags VeilHook::warnings
+                snitch::snitch)
 
     set_target_properties(${exe_name} PROPERTIES FOLDER "tests")
 

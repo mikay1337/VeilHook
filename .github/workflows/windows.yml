@@ -105,13 +105,16 @@ jobs:
       - name: non-MSVC ABI compiler must fail
         shell: pwsh
         run: |
+          # The configure is expected to fail; inspect $LASTEXITCODE explicitly
+          # rather than letting a non-zero native exit throw first.
+          $PSNativeCommandUseErrorActionPreference = $false
           cmake -S . -B out/gate-clang -G Ninja `
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ 2>&1 |
             Tee-Object -Variable output
           if ($LASTEXITCODE -eq 0) {
             throw "plain Clang configure succeeded but should have been rejected"
           }
-          if ($output -notmatch 'MSVC ABI toolchains only') {
+          if (($output -join "`n") -notmatch 'MSVC ABI toolchains only') {
             throw "plain Clang configure failed without the expected diagnostic"
           }
 
@@ -137,12 +140,15 @@ jobs:
       - name: x86 configure must fail
         shell: pwsh
         run: |
+          # The configure is expected to fail; inspect $LASTEXITCODE explicitly
+          # rather than letting a non-zero native exit throw first.
+          $PSNativeCommandUseErrorActionPreference = $false
           cmake -S . -B out/gate-x86 -G Ninja 2>&1 |
             Tee-Object -Variable output
           if ($LASTEXITCODE -eq 0) {
             throw "x86 configure succeeded but should have been rejected"
           }
-          if ($output -notmatch 'supports Windows x64 only') {
+          if (($output -join "`n") -notmatch 'supports Windows x64 only') {
             throw "x86 configure failed without the expected diagnostic"
           }
 
@@ -156,7 +162,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "VEILHOOK_ALLOW_UNSUPPORTED_PLATFORM=ON was not honoured"
           }
-          if ($output -notmatch 'fully supported   : FALSE') {
+          if (($output -join "`n") -notmatch 'fully supported   : FALSE') {
             throw "unsupported opt-in build advertised itself as supported"
           }
 
@@ -176,11 +182,14 @@ jobs:
       - name: Install clang-format
         run: pip install clang-format==20.1.8
 
+      # The pre-commit clang-format hook matches C++ and JSON files. This job
+      # checks the same set, so a tree cannot pass one and fail the other.
       - name: Check formatting
         shell: pwsh
         run: |
-          $files = Get-ChildItem -Recurse -File -Path include,src,tests `
-            -Include *.cpp,*.hpp | ForEach-Object { $_.FullName }
+          $files = Get-ChildItem -Recurse -File -Path include,src,tests,cmake `
+            -Include *.cpp,*.hpp,*.json | ForEach-Object { $_.FullName }
+          $files += Get-Item CMakePresets.json, vcpkg.json | ForEach-Object { $_.FullName }
           clang-format --style=file --dry-run --Werror $files
           if ($LASTEXITCODE -ne 0) { throw "clang-format reported violations" }
 
@@ -220,20 +229,43 @@ jobs:
       # hand-written -I/-D list: the hand-written list previously omitted
       # VEILHOOK_EXPORTS/VEILHOOK_SHARED and produced clang-diagnostic-
       # inconsistent-dllimport errors on correct code.
-      - name: Configure
+      - name: Configure debug (compile database for library and most tests)
         run: cmake --preset msvc-x64-debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+
+      # test_export.cpp is built only in the shared configuration, so it is
+      # absent from the debug compile database. It needs its own database or
+      # clang-tidy falls back to guessed flags and reports false errors.
+      - name: Configure shared (compile database for test_export.cpp)
+        run: cmake --preset msvc-x64-shared -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+
+      # Ninja's MSVC compile database references @...obj.modmap response files
+      # that only exist after a build. On a fresh runner clang-tidy fails with
+      # "no such file or directory: '@...obj.modmap'" if the tree was only
+      # configured, so build both configurations before linting.
+      - name: Build debug
+        run: cmake --build --preset msvc-x64-debug
+
+      - name: Build shared
+        run: cmake --build --preset msvc-x64-shared
 
       - name: Run clang-tidy
         shell: pwsh
         run: |
-          $files = Get-ChildItem -Recurse -File -Path src,tests `
-            -Include *.cpp | ForEach-Object { $_.FullName }
           # The header filter restricts reporting to first-party sources in this
           # repository. The generated Config.hpp is produced by CMake and is not
           # a file anyone edits, so linting it would only produce noise about
           # a header guard we do not control.
-          clang-tidy -p out/build/msvc-x64-debug `
-            --extra-arg=-Wno-unused-command-line-argument `
-            -header-filter='.*[\\/](include|src|tests)[\\/].*' `
-            $files
-          if ($LASTEXITCODE -ne 0) { throw "clang-tidy reported violations" }
+          $tidyArgs = @(
+            '--extra-arg=-Wno-unused-command-line-argument'
+            '-header-filter=.*[\\/](include|src|tests)[\\/].*'
+          )
+
+          $debugFiles = Get-ChildItem -Recurse -File -Path src,tests `
+            -Include *.cpp |
+            Where-Object { $_.Name -ne 'test_export.cpp' } |
+            ForEach-Object { $_.FullName }
+          clang-tidy -p out/build/msvc-x64-debug @tidyArgs $debugFiles
+          if ($LASTEXITCODE -ne 0) { throw "clang-tidy reported violations (debug database)" }
+
+          clang-tidy -p out/build/msvc-x64-shared @tidyArgs tests/test_export.cpp
+          if ($LASTEXITCODE -ne 0) { throw "clang-tidy reported violations (shared database)" }

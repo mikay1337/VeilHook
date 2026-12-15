@@ -1,7 +1,7 @@
 # Stage 0 — Repository and engineering foundation
 
-- Status: **locally complete and audited; awaiting hosted CI and owner review**
-- Date: 2026-12-15 (final audit 2026-12-16, §13)
+- Status: **complete; all Stage 0 acceptance criteria verified, including hosted CI; awaiting owner review**
+- Date: 2026-12-15 (final audit 2026-12-16, §13; hosted CI verified 2026-12-16, §14)
 - Branch: `v2`
 - Scope: PRD §12 Stage 0 only. No Stage 1 work was started.
 
@@ -29,15 +29,15 @@ Acceptance criteria:
 - [x] Clean configure/build/test on Windows x64.
 - [x] No hook patching code.
 - [x] Public headers compile independently.
-- [~] CI reproduces the local build — the workflow has been validated locally
-      (gate steps, tidy, format, and the runner toolset/CMake versions), but
-      **no hosted GitHub Actions run exists**: the GitHub API reports 0
-      workflow runs for the repository and branch `v2` has never been pushed.
-      See §9, risk R1.
+- [x] CI reproduces the local build — verified on hosted GitHub Actions run
+      `49660554151` (`v2` @ `4414e54`, conclusion `success`, 9 of 9 jobs passed:
+      all five build presets, `clang-format`, `clang-tidy`, `gate`,
+      `gate-x86`). The first hosted run `49655502144` failed the two gate jobs;
+      that defect was fixed and the re-run is green. See §14.3.
 - [x] Unsupported platforms fail clearly.
 
-The one criterion that cannot be verified from this machine is "CI reproduces
-the local build". It stays `[~]` until a real runner execution succeeds.
+All Stage 0 acceptance criteria are now verified, locally and on the hosted
+`windows-2022` runner.
 
 ---
 
@@ -57,7 +57,7 @@ the local build". It stays `[~]` until a real runner execution succeeds.
 | clang-tidy | 22.1.8 (pinned, CI and audit) |
 | vcpkg | `C:\dev\vcpkg`, `VCPKG_ROOT` set, git HEAD at the manifest baseline |
 | Shell used | `cmd /c "call vcvars64.bat && ..."` from PowerShell |
-| Hosted CI | **none** — GitHub API reports 0 workflow runs; `v2` has never been pushed |
+| Hosted CI | Run `49660554151` (`v2` @ `4414e54`): **success**, 9/9 jobs (§14.3); earlier run `49655502144` failed the two gate jobs and was fixed |
 
 ### 2.1 Toolset version finding (MSVC 19.44 vs 19.52)
 
@@ -365,7 +365,7 @@ under it after the `C4127` fix described in §2.1.
 
 ### 4.7 Runner-version validation (local emulation of the CI environment)
 
-No hosted CI run exists (R1), so the runner's tool versions were emulated
+Before the first hosted CI run existed (R1), the runner's tool versions were emulated
 locally:
 
 | Runner configuration | Local emulation | Result |
@@ -548,7 +548,7 @@ two exclusions:
 
 | Id | Item | Status | Impact | Mitigation / next step |
 |---|---|---|---|---|
-| R1 | **Hosted CI ran once and failed 2 of 9 jobs.** Run `49655502144` on `v2` @ `4194bab` (2026-12-15T21:47:10Z): all five `build` matrix jobs, `clang-format` and `clang-tidy` passed; `gate` (job 152939625948) and `gate-x86` (job 152939625539) failed at their configure-must-fail step. | **Open - blocker for CI criterion** | "CI reproduces the local build" is still not satisfied; the two gate jobs did not pass. | Cause: GitHub's `pwsh` wrapper exits with `$LASTEXITCODE=1` left by the expected-failure configure. Three gate steps now end with `exit 0` (uncommitted, verified locally under the exact wrapper). Commit, push (owner authorization), and observe a green re-run. |
+| R1 | **Hosted CI initially failed 2 of 9 jobs; resolved by re-run.** Run `49655502144` (`v2` @ `4194bab`) failed `gate` and `gate-x86` because GitHub's `pwsh` wrapper exited with `$LASTEXITCODE=1` from the expected-failure configure. Fixed in `4414e54` (each gate step ends with `exit 0`); hosted re-run `49660554151` (`v2` @ `4414e54`) passed **9 of 9 jobs**. | **Resolved** | None — "CI reproduces the local build" is verified on the hosted runner. | None. Future changes still go through the same workflow. |
 | R2 | **Toolset is not pinned in CI.** `windows-2022` currently ships MSVC 14.44; local is 14.52. Two real 14.44 defects were found and fixed during audit (§2.1). | Open | A future runner toolset update can change behaviour with no diff. | Pin the toolset explicitly, or accept and document the drift. Owner decision. |
 | R3 | **clang-format version skew.** Local 22.1.3 vs pinned 20.1.8; they disagree on formatting. | Open (mitigated) | Formatting locally with 22.1.3 produces a tree that fails CI. | Tree formatted with 20.1.8; pre-commit now runs and passes; CI `format` checks the same 15 files. |
 | R3b | **clang-tidy pinning.** 20.1.8 does not exist on PyPI; 20.1.0 cannot parse MSVC 19.52 headers. | **Resolved** | Tidy job would have failed before linting. | Workflow installs 22.1.8; verified exit 0 on 14.52 and 14.44 headers (§4.5). |
@@ -578,16 +578,16 @@ two exclusions:
 ## 11. Recommendation
 
 Stage 0 is locally complete and green on every configuration the project claims
-to support, with negative controls proving the checks have teeth. It is **not**
-ready to exit: hosted CI has never run (R1), so the acceptance criterion "CI
-reproduces the local build" remains `[~]`. See §13.5 for the exit sequence.
+to support, with negative controls proving the checks have teeth. Hosted CI run
+`49660554151` also passed all 9 jobs (§14.3), so every Stage 0 acceptance
+criterion, including "CI reproduces the local build", is now `[x]`.
 
 Items for owner review:
 
 1. The eleven `Proposed` ADRs — particularly whether `0011` (platform model) is
    an acceptable addition beyond the prescribed ten.
-2. R1: hosted CI evidence is required before Stage 0 is accepted.
-3. R2 and R3: whether toolset and formatter versions should be pinned now.
+2. R2 and R3: whether toolset and formatter versions should be pinned now.
+3. Stage 0 sign-off, after which Stage 1 may begin.
 
 Stage 1 must not begin until this report is reviewed.
 
@@ -731,6 +731,11 @@ hosted evidence: there are zero workflow runs. Recommended sequence:
 3. Re-run this audit's checklist against the hosted results; only then mark the
    CI criterion `[x]` and sign off Stage 0.
 
+> **Superseded by §14.3–§14.6.** Steps 1–3 were carried out: run `49655502144`
+> exposed a gate-script exit-code defect, which was fixed, and re-run
+> `49660554151` passed all 9 hosted jobs. All acceptance criteria, including CI,
+> are `[x]`. Owner ADR review (step 2) remains open.
+
 Stage 1 has not been started.
 
 ---
@@ -762,7 +767,56 @@ This pass inspected the CI setup and queried GitHub without pushing anything
 - `origin/main` is not `v2`; the new Stage 0 workflow exists only in the local
   working tree.
 
-### 14.3 Hosted Actions status — first run executed
+### 14.3 Hosted Actions status — run `49660554151` (success)
+
+The hosted re-run after the gate fix passed **all 9 jobs**. This is the
+verifying run for the CI acceptance criterion.
+
+**Run ID `49660554151`** — https://github.com/mikay1337/VeilHook/actions/runs/49660554151
+
+| Field | Value |
+|---|---|
+| Workflow | `Windows x64` |
+| Head branch / SHA | `v2` / `4414e54d39e1c599a94046fa5406b2d6706bbd7f` |
+| Event | `push` |
+| Attempt | 1 |
+| Status / conclusion | `completed` / **`success`** |
+| Created | 2026-12-15T22:13:03Z |
+| Updated | 2026-12-15T22:14:24Z |
+
+| Job | Job ID | Runner | Conclusion |
+|---|---|---|---|
+| `msvc-x64-debug` | 152957670020 | GitHub Actions 1000001700 | **success** |
+| `msvc-x64-release` | 152957669828 | GitHub Actions 1000001695 | **success** |
+| `msvc-x64-shared` | 152957670051 | GitHub Actions 1000001699 | **success** |
+| `clang-cl-x64-debug` | 152957670068 | GitHub Actions 1000001698 | **success** |
+| `msvc-x64-asan` | 152957669944 | GitHub Actions 1000001697 | **success** |
+| `clang-format` | 152957669812 | GitHub Actions 1000001696 | **success** |
+| `clang-tidy` | 152957669311 | GitHub Actions 1000001693 | **success** |
+| `unsupported configurations are rejected` (`gate`) | 152957669834 | GitHub Actions 1000001694 | **success** |
+| `x86 is rejected, opt-in does not claim support` (`gate-x86`) | 152957669778 | GitHub Actions 1000001701 | **success** |
+
+Per-step results:
+
+- All five build jobs: `Configure`, `Build`, `Test`, `Install`,
+  `Upload test results` all `success`; `Set up vcpkg` succeeded.
+- `clang-format`: `Check formatting` success.
+- `clang-tidy`: configure debug, configure shared, build debug, build shared,
+  `Run clang-tidy` all `success`.
+- `gate`: `non-MSVC ABI compiler must fail` **success** (previously failed).
+- `gate-x86`: `x86 configure must fail` **success** and
+  `opt-in unsupported platform warns and does not advertise support`
+  **success** (previously failed/skipped).
+- The Node.js 20 deprecation warning for `actions/checkout@v4`,
+  `ilammy/msvc-dev-cmd@v1`, `seanmiddleditch/gha-setup-ninja@v5` remains a
+  non-fatal warning.
+
+With this run, all Stage 0 acceptance criteria are verified on the hosted
+`windows-2022` runner.
+
+---
+
+### 14.3.1 Hosted Actions status — first run `49655502144` (failure)
 
 Before the push, `GET /repos/mikay1337/VeilHook/actions/runs` returned
 `total_count: 0` and the repository had 10 workflows registered from `main`.
@@ -812,7 +866,7 @@ Per-step results:
   for `actions/checkout@v4`, `ilammy/msvc-dev-cmd@v1`,
   `seanmiddleditch/gha-setup-ninja@v5` (forced onto Node 24).
 
-### 14.3.1 Root cause of the two gate failures
+### 14.3.2 Root cause of the two gate failures (first run)
 
 The gate scripts asserted correctly; the failure came from the GitHub Actions
 `pwsh` wrapper. The wrapper prepends `$ErrorActionPreference = 'stop'` and
@@ -840,27 +894,24 @@ gate-x86   x86 configure must fail               -> 0
 gate-x86   opt-in unsupported platform warns ... -> 0
 ```
 
-A re-run of the workflow on the hosted runner is required to prove this on
-GitHub; it has not happened yet at the time of this report.
+The fix was committed and pushed as `4414e54`, and the hosted re-run
+`49660554151` passed all three gate steps (§14.3).
 
-### 14.4 Status after this pass
+### 14.4 Status after hosted verification
 
-- Hosted CI has run once: run `49655502144`, conclusion **failure** (2 of 9
-  jobs failed: `gate`, `gate-x86`). The acceptance criterion "CI reproduces the
-  local build" **stays `[~]`** — not all required jobs passed on the hosted
-  runner.
-- `docs/implementation/stage-reports/stage-0.md` updated with the run ID and
-  job results (§14.3); roadmap acceptance criteria kept `[~]`.
-- `.github/workflows/windows.yml` has an uncommitted fix for the two gate
-  steps; it must be committed and pushed (owner authorization) to re-run.
+- Hosted CI run `49660554151` (`v2` @ `4414e54`): **success**, 9 of 9 jobs
+  passed. The earlier run `49655502144` (`v2` @ `4194bab`) failed the two gate
+  jobs; its defect was fixed in `4414e54`.
+- The acceptance criterion "CI reproduces the local build" is **`[x]`**.
+- All other Stage 0 acceptance criteria remain `[x]`.
+- Risk R1 is **Resolved**; R9 remains resolved (clang-cl passed on the hosted
+  runner's LLVM 20.1.8).
 - No ADR was modified; all eleven remain `Proposed` with
   `Owner approval: pending`.
 - Stage 1 has not been started.
 
 ### 14.5 What the owner must do next
 
-1. Authorize committing and pushing the gate-step `exit 0` fix to `v2`.
-2. Observe the re-run on the hosted runner; record the new run ID and the two
-   gate job conclusions.
-3. Only if all nine jobs pass: mark the CI acceptance criterion `[x]` and the
-   Stage 0 exit as ready for owner sign-off.
+1. Review the eleven `Proposed` ADRs (notably `0011` as an addition beyond the
+   prescribed ten) and decide R2 (toolset pinning) and R3 (formatter pinning).
+2. Sign off Stage 0; only then start Stage 1.

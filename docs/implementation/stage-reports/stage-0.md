@@ -548,7 +548,7 @@ two exclusions:
 
 | Id | Item | Status | Impact | Mitigation / next step |
 |---|---|---|---|---|
-| R1 | **Hosted CI has never run.** GitHub API: 0 workflow runs for the repo; `v2` has no upstream. All CI behavior is local emulation. | **Open — blocker for CI criterion** | "CI reproduces the local build" is structurally true, empirically unverified. | Push `v2` and read all five job results before accepting Stage 0. |
+| R1 | **Hosted CI ran once and failed 2 of 9 jobs.** Run `49655502144` on `v2` @ `4194bab` (2026-12-15T21:47:10Z): all five `build` matrix jobs, `clang-format` and `clang-tidy` passed; `gate` (job 152939625948) and `gate-x86` (job 152939625539) failed at their configure-must-fail step. | **Open - blocker for CI criterion** | "CI reproduces the local build" is still not satisfied; the two gate jobs did not pass. | Cause: GitHub's `pwsh` wrapper exits with `$LASTEXITCODE=1` left by the expected-failure configure. Three gate steps now end with `exit 0` (uncommitted, verified locally under the exact wrapper). Commit, push (owner authorization), and observe a green re-run. |
 | R2 | **Toolset is not pinned in CI.** `windows-2022` currently ships MSVC 14.44; local is 14.52. Two real 14.44 defects were found and fixed during audit (§2.1). | Open | A future runner toolset update can change behaviour with no diff. | Pin the toolset explicitly, or accept and document the drift. Owner decision. |
 | R3 | **clang-format version skew.** Local 22.1.3 vs pinned 20.1.8; they disagree on formatting. | Open (mitigated) | Formatting locally with 22.1.3 produces a tree that fails CI. | Tree formatted with 20.1.8; pre-commit now runs and passes; CI `format` checks the same 15 files. |
 | R3b | **clang-tidy pinning.** 20.1.8 does not exist on PyPI; 20.1.0 cannot parse MSVC 19.52 headers. | **Resolved** | Tidy job would have failed before linting. | Workflow installs 22.1.8; verified exit 0 on 14.52 and 14.44 headers (§4.5). |
@@ -557,7 +557,7 @@ two exclusions:
 | R6 | **No ASan preset for clang-cl or shared.** | Open (accepted) | Sanitizer coverage is static-only, MSVC-only. | Add presets when a defect class requires them; not a Stage 0 blocker. |
 | R7 | **Legacy `thirdparty/asmjit` and `thirdparty/zydis` submodules remain** initialized and pinned, but are not referenced by the build, vcpkg, or CI. | Open | Dead weight; a reader may assume they are used. | Decide in Stage 2 whether to consume them via submodule or via vcpkg (surviving body of work suggests asmjit is optional/test-only). |
 | R8 | **`.pre-commit-config.yaml` existed but was never executed.** | **Resolved** | Hook config was stale; it reformatted `CMakePresets.json`. | Executed: pre-commit 4.7.0, hook passes (exit 0), `CMakePresets.json` formatted; CI `format` scope aligned. |
-| R9 | **LLVM 20.1.8 on the runner is unverified.** Local clang-cl is 22.1.3; 20.1.8 could not be installed locally. | Open | The `clang-cl-x64-debug` job could fail on an LLVM 20-specific issue. | First CI run will answer this. |
+| R9 | **LLVM 20.1.8 on the runner is unverified.** Local clang-cl is 22.1.3; 20.1.8 could not be installed locally. | **Resolved** | The `clang-cl-x64-debug` job could fail on an LLVM 20-specific issue. | Hosted run `49655502144` passed `clang-cl-x64-debug` (configure, build, test, install) on the runner. |
 | R10 | **Stale GitHub workflow registrations.** The repo still registers 10 old workflows from `main` (including deleted files) until the first push updates them. | Open (cosmetic) | Confusing Actions list; disabled/deleted workflow entries. | Resolved automatically by pushing `v2`; no code change needed. |
 
 ---
@@ -698,6 +698,10 @@ Branch `v2` has no upstream and has never been pushed. **There are no run IDs
 or hosted job results to record.** Local validation (§4, §12) is the only
 evidence; hosted CI validation is zero. The CI acceptance criterion stays `[~]`.
 
+> **Superseded by §14.3.** The owner subsequently pushed `v2`, and hosted run
+> `49655502144` executed: 7 of 9 jobs passed, the two gate jobs failed. This
+> subsection records the state at the time of the first audit pass only.
+
 ### 13.4 Audit checklist
 
 | Task | Result |
@@ -758,28 +762,105 @@ This pass inspected the CI setup and queried GitHub without pushing anything
 - `origin/main` is not `v2`; the new Stage 0 workflow exists only in the local
   working tree.
 
-### 14.3 Hosted Actions status
+### 14.3 Hosted Actions status — first run executed
 
-- `GET /repos/mikay1337/VeilHook/actions/runs` → **`total_count: 0`**.
-- `GET /repos/mikay1337/VeilHook/actions/workflows` → 10 workflows registered
-  from `main`; none has ever produced a run (even old `main` pushes have zero
-  runs, which may mean Actions has never been enabled/used on this repository,
-  or pushes never triggered the old workflows; this cannot be confirmed
-  unauthenticated).
-- **No run ID exists, no job results exist.** Hosted CI has not executed and
-  could not be executed without a push, which was not authorized.
+Before the push, `GET /repos/mikay1337/VeilHook/actions/runs` returned
+`total_count: 0` and the repository had 10 workflows registered from `main`.
+The owner then pushed branch `v2`; GitHub Actions executed.
+
+**Run ID `49655502144`** — https://github.com/mikay1337/VeilHook/actions/runs/49655502144
+
+| Field | Value |
+|---|---|
+| Workflow | `Windows x64` |
+| Head branch / SHA | `v2` / `4194bab498593b6f3cae3dbd0794a9075c47f614` |
+| Event | `push` |
+| Attempt | 1 |
+| Status / conclusion | `completed` / **`failure`** |
+| Created | 2026-12-15T21:47:10Z |
+| Updated | 2026-12-15T21:48:49Z |
+
+Job results (9 jobs: 5 matrix `build` jobs + `gate` + `gate-x86` + `format` + `tidy`):
+
+| Job | Job ID | Runner | Conclusion |
+|---|---|---|---|
+| `msvc-x64-debug` | 152939626098 | GitHub Actions 1000001689 | **success** |
+| `msvc-x64-release` | 152939625990 | GitHub Actions 1000001687 | **success** |
+| `msvc-x64-shared` | 152939626021 | GitHub Actions 1000001686 | **success** |
+| `clang-cl-x64-debug` | 152939626128 | GitHub Actions 1000001692 | **success** |
+| `msvc-x64-asan` | 152939626082 | GitHub Actions 1000001690 | **success** |
+| `clang-format` | 152939626085 | GitHub Actions 1000001688 | **success** |
+| `clang-tidy` | 152939625845 | GitHub Actions 1000001685 | **success** |
+| `unsupported configurations are rejected` (`gate`) | 152939625948 | GitHub Actions 1000001691 | **failure** |
+| `x86 is rejected, opt-in does not claim support` (`gate-x86`) | 152939625539 | GitHub Actions 1000001684 | **failure** |
+
+Per-step results:
+
+- **All five build jobs:** `Configure`, `Build`, `Test`, `Install`,
+  `Upload test results` all `success`; `Set up vcpkg` succeeded, so vcpkg
+  manifest mode worked on the hosted runner. `clang-cl-x64-debug` also passed
+  on the runner's LLVM 20.1.8, closing the previously unverified axis (R9).
+- **`clang-format`:** install 20.1.8, `Check formatting` success (15 files).
+- **`clang-tidy`:** configure debug, configure shared, build debug, build
+  shared, `Run clang-tidy` all `success`; the `.modmap` build-first fix and the
+  dual-database split both worked on the hosted runner.
+- **`gate`:** step `non-MSVC ABI compiler must fail` → **failure**
+  (`Process completed with exit code 1`, workflow line 79 at the run SHA).
+- **`gate-x86`:** step `x86 configure must fail` → **failure**; step
+  `opt-in unsupported platform warns and does not advertise support` → skipped.
+- A non-fatal runner warning appears on all jobs: `Node.js 20 is deprecated`
+  for `actions/checkout@v4`, `ilammy/msvc-dev-cmd@v1`,
+  `seanmiddleditch/gha-setup-ninja@v5` (forced onto Node 24).
+
+### 14.3.1 Root cause of the two gate failures
+
+The gate scripts asserted correctly; the failure came from the GitHub Actions
+`pwsh` wrapper. The wrapper prepends `$ErrorActionPreference = 'stop'` and
+ends the step with `exit $LASTEXITCODE`. The expected-failure `cmake` configure
+leaves `$LASTEXITCODE = 1`, and the script's own last statement is an `if`
+whose condition is false — it does not reset `$LASTEXITCODE`. So the wrapper
+exits 1 even though every assertion passed.
+
+This was reproduced locally by running the workflow's exact `run:` text under a
+wrapper with the same prepend/append behavior:
+
+- With the pre-fix scripts: `EXACT_WRAPPER_EXIT=1`, output containing the
+  expected diagnostic and `Configuring incomplete, errors occurred!`.
+- With the previous local tests (plain `pwsh -File`, no wrapper), exit was 0 —
+  which is why the local audit missed it.
+
+**Fix applied to `.github/workflows/windows.yml`** (working tree, uncommitted):
+each of the three gate steps now ends with `exit 0` after its assertions, with
+a comment explaining the wrapper behavior. Verified locally under the exact
+wrapper for all three scripts:
+
+```
+gate       non-MSVC ABI compiler must fail      -> 0
+gate-x86   x86 configure must fail               -> 0
+gate-x86   opt-in unsupported platform warns ... -> 0
+```
+
+A re-run of the workflow on the hosted runner is required to prove this on
+GitHub; it has not happened yet at the time of this report.
 
 ### 14.4 Status after this pass
 
-- No files were changed except this report section; no commit or push was made.
-- No ADR was modified; all eleven remain `Proposed` with `Owner approval: pending`.
-- The CI acceptance criterion stays `[~]`; Stage 0 remains `[~]`.
+- Hosted CI has run once: run `49655502144`, conclusion **failure** (2 of 9
+  jobs failed: `gate`, `gate-x86`). The acceptance criterion "CI reproduces the
+  local build" **stays `[~]`** — not all required jobs passed on the hosted
+  runner.
+- `docs/implementation/stage-reports/stage-0.md` updated with the run ID and
+  job results (§14.3); roadmap acceptance criteria kept `[~]`.
+- `.github/workflows/windows.yml` has an uncommitted fix for the two gate
+  steps; it must be committed and pushed (owner authorization) to re-run.
+- No ADR was modified; all eleven remain `Proposed` with
+  `Owner approval: pending`.
 - Stage 1 has not been started.
 
-### 14.5 What the owner must do to obtain hosted evidence
+### 14.5 What the owner must do next
 
-1. Authorize and perform a push of branch `v2` to `origin`
-   (`git push -u origin v2`), or open a PR from `v2` into `main`/`dev`.
-2. Confirm GitHub Actions is enabled for the repository (the zero-run history
-   on `main` suggests it may need enabling in repository settings).
-3. Read the five job results from the run and record the run ID in §14.3.
+1. Authorize committing and pushing the gate-step `exit 0` fix to `v2`.
+2. Observe the re-run on the hosted runner; record the new run ID and the two
+   gate job conclusions.
+3. Only if all nine jobs pass: mark the CI acceptance criterion `[x]` and the
+   Stage 0 exit as ready for owner sign-off.

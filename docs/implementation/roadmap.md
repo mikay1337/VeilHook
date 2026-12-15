@@ -11,11 +11,11 @@ reviewing dependencies and evidence.
 
 ## Stage 0 — Repository and engineering foundation
 
-Status: `[~]` complete and green locally; audited 2026-12-16. Hosted CI has
-never run (GitHub reports 0 workflow runs; `v2` has no upstream and has not been
-pushed), so the CI acceptance criterion remains `[~]`. Awaiting owner
-authorization to push `v2`, the first hosted CI run (report risk R1), and owner
-review. Stage 1 must not start until this is signed off.
+Status: `[~]` complete and green locally; audited 2026-12-16. The first hosted
+CI run executed (run `49655502144`, `v2` @ `4194bab`): 7 of 9 jobs passed, the
+two gate jobs failed. The CI acceptance criterion remains `[~]` until a hosted
+re-run is fully green (report risk R1). Stage 1 must not start until this is
+signed off.
 
 - [x] CMake project, C++23 configuration
 - [x] Compiler/platform/architecture detection and gate
@@ -25,8 +25,10 @@ review. Stage 1 must not start until this is signed off.
 - [x] Error/result foundation
 - [x] Platform capability model
 - [x] Header self-containment checks
-- [x] CI for Windows x64 (workflow written and locally validated, including
-      emulation of the runner's MSVC 14.44 and CMake 3.31.6; no hosted run yet)
+- [x] CI for Windows x64 (workflow written; run `49655502144` on `v2` @ `4194bab`
+      passed the 5 build presets, `clang-format` and `clang-tidy`; `gate` and
+      `gate-x86` failed on the GitHub `pwsh` wrapper's `$LASTEXITCODE` and have a
+      local fix awaiting commit/push and re-run)
 - [x] vcpkg manifest with pinned baseline (empty dependency set: Stage 0 has no
       third-party runtime dependency, so the manifest locks nothing yet. It
       exists so that Stage 2's Zydis addition is a one-line change with a
@@ -38,8 +40,11 @@ review. Stage 1 must not start until this is signed off.
 - [x] Clean configure/build/test on Windows x64.
 - [x] No hook patching code.
 - [x] Public headers compile independently.
-- [~] CI reproduces the local build — the workflow uses the same presets, but it
-      has not run on a GitHub runner yet (Stage 0 report, risk R1).
+- [~] CI reproduces the local build - hosted run `49655502144` (`v2` @ `4194bab`)
+      passed 7 of 9 jobs; `gate` and `gate-x86` failed at the configure-must-fail
+      step due to GitHub's `pwsh` wrapper exiting with the expected-failure
+      `$LASTEXITCODE`. Stays `[~]` until a hosted re-run is green (Stage 0 report
+      §14, risk R1).
 - [x] Unsupported platforms fail clearly.
 
 **Evidence:** [`docs/implementation/stage-reports/stage-0.md`](stage-reports/stage-0.md)

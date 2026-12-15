@@ -2,23 +2,63 @@
 
 # VeilHook
 
-[![Windows](https://github.com/mikay1337/VeilHook/actions/workflows/windows.yml/badge.svg)](https://github.com/mikay1337/VeilHook/actions/workflows/windows.yml)
-[![macOS](https://github.com/mikay1337/VeilHook/actions/workflows/macos.yml/badge.svg)](https://github.com/mikay1337/VeilHook/actions/workflows/macos.yml)
-[![Linux](https://github.com/mikay1337/VeilHook/actions/workflows/linux.yml/badge.svg)](https://github.com/mikay1337/VeilHook/actions/workflows/linux.yml)
-[![Android](https://github.com/mikay1337/VeilHook/actions/workflows/android.yml/badge.svg)](https://github.com/mikay1337/VeilHook/actions/workflows/android.yml)
-
-[![clang-format](https://github.com/mikay1337/VeilHook/actions/workflows/clang-format.yml/badge.svg)](https://github.com/mikay1337/VeilHook/actions/workflows/clang-format.yml)
-[![clang-analyze](https://github.com/mikay1337/VeilHook/actions/workflows/clang-analyze.yml/badge.svg)](https://github.com/mikay1337/VeilHook/actions/workflows/clang-analyze.yml)
-[![clang-tidy](https://github.com/mikay1337/VeilHook/actions/workflows/clang-tidy.yml/badge.svg)](https://github.com/mikay1337/VeilHook/actions/workflows/clang-tidy.yml)
-
-[![Sanitizer](https://github.com/mikay1337/VeilHook/actions/workflows/sanitizer.yml/badge.svg)](https://github.com/mikay1337/VeilHook/actions/workflows/sanitizer.yml)
-[![CodeQL](https://github.com/mikay1337/VeilHook/actions/workflows/codeql-analysis.yml/badge.svg)](https://github.com/mikay1337/VeilHook/actions/workflows/codeql-analysis.yml)
-[![Codecov][codecov-badge]][codecov-link]
+[![Windows x64](https://github.com/mikay1337/VeilHook/actions/workflows/windows.yml/badge.svg)](https://github.com/mikay1337/VeilHook/actions/workflows/windows.yml)
 [![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit)](https://github.com/pre-commit/pre-commit)
-
-[codecov-badge]:   https://codecov.io/gh/mikay1337/VeilHook/branch/dev/graph/badge.svg
-[codecov-link]:    https://codecov.io/gh/mikay1337/VeilHook
 
 </div>
 
 ***
+
+Modern C++23, in-process function and execution-flow hooking library.
+
+**Status: Stage 0 — engineering foundation only.** VeilHook does not hook
+anything yet, on purpose. Stage 0 ships the build, the error model, the
+platform/capability model, the versioning surface, the test harness and CI. No
+patching code exists, and `VeilHook::platform::Capabilities()` returns
+`Capability::None` so a caller cannot mistake the foundation for an
+implementation.
+
+## Supported configuration
+
+| | |
+|---|---|
+| OS | Windows x64 user-mode, in-process |
+| Language | C++23 |
+| Toolchains | MSVC (tested in CI), clang-cl (tested in CI) |
+| Shared / static | Both, both exercised in CI |
+
+Any other platform, architecture or compiler is a **hard configure error**, not
+a build that quietly produces a library nobody tested. See
+[`docs/architecture/overview.md`](docs/architecture/overview.md).
+
+## Building
+
+```powershell
+cmake --preset msvc-x64-debug
+cmake --build --preset msvc-x64-debug
+ctest --preset msvc-x64-debug
+```
+
+Presets: `msvc-x64-debug`, `msvc-x64-release`, `msvc-x64-shared`,
+`clang-cl-x64-debug`, `msvc-x64-asan`, `msvc-x64-no-vcpkg`. Each must be run
+from a developer environment (`vcvars64.bat`) because they use Ninja with the
+MSVC toolset.
+
+The configure presets set `CMAKE_TOOLCHAIN_FILE` from `VCPKG_ROOT` and therefore
+run in vcpkg manifest mode, reading [`vcpkg.json`](vcpkg.json). The manifest
+currently declares no dependencies — Stage 0 has no third-party *runtime*
+dependency — so this validates the plumbing and pins the baseline that Stage 2
+will resolve Zydis against. `msvc-x64-no-vcpkg` is the same build with the
+toolchain left unset, for machines without vcpkg.
+
+## Documentation
+
+- [`docs/PRD.md`](docs/PRD.md) — product requirements, the source of truth.
+- [`docs/architecture/overview.md`](docs/architecture/overview.md) — layering and boundaries.
+- [`docs/architecture/public-api.md`](docs/architecture/public-api.md) — what the public surface guarantees.
+- [`docs/adr/`](docs/adr/) — decision records with explicit status (`Accepted`
+  only after owner review; everything unapproved is `Proposed`).
+- [`docs/implementation/roadmap.md`](docs/implementation/roadmap.md) — staged plan and acceptance criteria.
+- [`docs/implementation/stage-reports/`](docs/implementation/stage-reports/) — per-stage evidence.
+
+When this README and the PRD disagree, the PRD wins.

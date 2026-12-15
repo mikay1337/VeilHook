@@ -1,32 +1,50 @@
-cmake_minimum_required (VERSION 3.30)
-#project(cmake-template-tests LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.28 FATAL_ERROR)
 
-set(tests_src
-    test_utility.cpp
-    test_allocator.cpp
-    test_inline_hook.cpp
-)   
+#==============================================================================
+# VeilHook test suite (PRD §13).
+#
+# One executable per translation unit: a crash or flaky case cannot take down
+# the whole suite, and each file gets its own process for the stress work that
+# later stages add. Snitch defines main() inside its own library, so there is
+# exactly one implementation in the whole build (PRD §11.2).
+#==============================================================================
 
-foreach(test_src IN LISTS tests_src)
+if (NOT TARGET VeilHook)
+    message(FATAL_ERROR "tests/CMakeLists.txt requires the VeilHook target")
+endif()
 
-    get_filename_component(exename ${test_src} NAME_WE)
-    add_executable(${exename} ${test_src})
-    target_link_libraries(${exename}
-        PRIVATE 
-            VeilHook
-            snitch::snitch
-    )
-    set_target_properties(${exename} PROPERTIES
-        CXX_STANDARD 23
-        CXX_STANDARD_REQUIRED ON
-        CXX_EXTENSIONS OFF
-    )
-    if (MSVC)
-        target_compile_options(${exename} PRIVATE /W4 /WX)
-    else()
-        target_compile_options(${exename} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+set(VEILHOOK_TEST_SOURCES
+    test_compile_time.cpp
+    test_error.cpp
+    test_platform.cpp
+    test_version.cpp
+)
+
+# The export/import test only means something for a shared build, where a
+# missing VEILHOOK_API becomes a link error (PRD §12 Stage 0).
+if (VEILHOOK_BUILD_SHARED)
+    list(APPEND VEILHOOK_TEST_SOURCES test_export.cpp)
+endif()
+
+foreach (test_source IN LISTS VEILHOOK_TEST_SOURCES)
+    get_filename_component(test_name "${test_source}" NAME_WE)
+    set(exe_name "veilhook_${test_name}")
+
+    add_executable(${exe_name} "${test_source}")
+
+    target_link_libraries(${exe_name}
+        PRIVATE VeilHook::VeilHook snitch::snitch)
+
+    set_target_properties(${exe_name} PROPERTIES FOLDER "tests")
+
+    add_test(NAME ${test_name} COMMAND ${exe_name})
+
+    set_tests_properties(${test_name} PROPERTIES TIMEOUT 300)
+
+    # Under ASan the runtime DLL sits beside the compiler, not beside the test
+    # binary, so the CTest environment has to point at it explicitly.
+    if (VEILHOOK_ENABLE_ASAN AND VEILHOOK_ASAN_RUNTIME_DIR)
+        set_tests_properties(${test_name} PROPERTIES
+            ENVIRONMENT "PATH=${VEILHOOK_ASAN_RUNTIME_DIR};$ENV{PATH}")
     endif()
-
-    
-    add_test(NAME ${exename} COMMAND $<TARGET_FILE:${exename}>)
 endforeach()

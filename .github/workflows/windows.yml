@@ -1,71 +1,239 @@
-name: Windows
+name: Windows x64
+
+#==============================================================================
+# Stage 0 CI (PRD §12: "CI for Windows x64", §12 acceptance: "CI reproduces the
+# local build").
+#
+# Every job uses the same CMake presets that a developer uses locally, so the CI
+# result is a statement about the documented build, not about a parallel build
+# that only exists in YAML.
+#
+# The `gate` job is the negative control: it asserts that unsupported
+# configurations are *rejected*. Without it, a future change that quietly
+# removes the platform gate would keep CI green.
+#==============================================================================
 
 on:
   push:
-    branches:
-      - main
-    paths-ignore:
-      - 'README.md'
-      - 'doc/**'
+    branches: [main, dev, v2]
   pull_request:
-    branches:
-      - main
-    paths-ignore:
-      - 'README.md'
-      - 'doc/**'
+    branches: [main, dev, v2]
+  workflow_dispatch:
 
-jobs:    
-  windows-msvc:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: windows-2022
     strategy:
       fail-fast: false
       matrix:
-        build_type: [Debug, Release]
-        os: [windows-2022, windows-2025]
-
-    runs-on: ${{ matrix.os }}
-
-    steps:
-    - uses: actions/checkout@v4
-
-    - name: Configure Visual Studio Environment
-      uses: ilammy/msvc-dev-cmd@v1.13.0
-
-    - name: Install Ninja
-      uses: seanmiddleditch/gha-setup-ninja@v4
-
-    - name: Configure CMake
-      run: cmake ${{ github.workspace }} -G "Ninja" -B build
-
-    - name: Build project
-      run: cmake --build ${{ github.workspace }}\build --config ${{ matrix.build_type }}
-
-    - name: Run tests
-      working-directory: ${{ github.workspace }}\build
-      run: ctest -C ${{ matrix.build_type }} --output-on-failure
-
-  windows-clang:
-    strategy:
-      fail-fast: false
-      matrix:
-        build_type: [Debug, Release]
-        os: [windows-2022, windows-2025]
-
-    runs-on: ${{ matrix.os }}
+        include:
+          - name: msvc-x64-debug
+            preset: msvc-x64-debug
+          - name: msvc-x64-release
+            preset: msvc-x64-release
+          - name: msvc-x64-shared
+            preset: msvc-x64-shared
+          - name: clang-cl-x64-debug
+            preset: clang-cl-x64-debug
+          - name: msvc-x64-asan
+            preset: msvc-x64-asan
 
     steps:
-    - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-    - name: Configure Visual Studio Environment
-      uses: ilammy/msvc-dev-cmd@v1.13.0
+      - name: Configure developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
 
-    - name: Install Ninja
-      uses: seanmiddleditch/gha-setup-ninja@v4
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
 
-    - name: Configure CMake
-      run: cmake -S ${{ github.workspace }} -B build -G "Ninja" -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
+      # The presets pass VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake as the
+      # toolchain, so manifest mode runs on every configure. The manifest is
+      # currently empty, so this validates the plumbing rather than resolving
+      # dependencies; Stage 2 adds the first real port.
+      - name: Set up vcpkg
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "$env:VCPKG_INSTALLATION_ROOT")) {
+            throw "VCPKG_INSTALLATION_ROOT is not set on this runner"
+          }
+          Add-Content -Path $env:GITHUB_ENV -Value "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT"
 
-    - name: Build project
-      run: cmake --build ${{ github.workspace }}\build --config ${{ matrix.build_type }}
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
 
-    - working-directory: ${{ github.workspace }}\build
-      run: ctest -C ${{ matrix.build_type }} --output-on-failure
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }}
+
+      - name: Install
+        run: cmake --install out/build/${{ matrix.preset }} --prefix out/install/${{ matrix.preset }}
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.name }}
+          path: out/build/${{ matrix.preset }}/Testing/**
+          if-no-files-found: ignore
+
+  gate:
+    name: unsupported configurations are rejected
+    runs-on: windows-2022
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      # A non-MSVC-ABI compiler must fail.
+      - name: non-MSVC ABI compiler must fail
+        shell: pwsh
+        run: |
+          cmake -S . -B out/gate-clang -G Ninja `
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ 2>&1 |
+            Tee-Object -Variable output
+          if ($LASTEXITCODE -eq 0) {
+            throw "plain Clang configure succeeded but should have been rejected"
+          }
+          if ($output -notmatch 'MSVC ABI toolchains only') {
+            throw "plain Clang configure failed without the expected diagnostic"
+          }
+
+  # The x86 checks need an x86 developer environment. That is selected by the
+  # setup action rather than by naming a Visual Studio generator, so this job
+  # does not depend on which Visual Studio version the runner image ships.
+  gate-x86:
+    name: x86 is rejected, opt-in does not claim support
+    runs-on: windows-2022
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure x86 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      # x86 must fail: Stage 0 supports x64 only.
+      - name: x86 configure must fail
+        shell: pwsh
+        run: |
+          cmake -S . -B out/gate-x86 -G Ninja 2>&1 |
+            Tee-Object -Variable output
+          if ($LASTEXITCODE -eq 0) {
+            throw "x86 configure succeeded but should have been rejected"
+          }
+          if ($output -notmatch 'supports Windows x64 only') {
+            throw "x86 configure failed without the expected diagnostic"
+          }
+
+      # The documented escape hatch must work and must not claim support.
+      - name: opt-in unsupported platform warns and does not advertise support
+        shell: pwsh
+        run: |
+          cmake -S . -B out/gate-allow -G Ninja `
+            -DVEILHOOK_ALLOW_UNSUPPORTED_PLATFORM=ON `
+            -DVEILHOOK_BUILD_TESTS=OFF 2>&1 | Tee-Object -Variable output
+          if ($LASTEXITCODE -ne 0) {
+            throw "VEILHOOK_ALLOW_UNSUPPORTED_PLATFORM=ON was not honoured"
+          }
+          if ($output -notmatch 'fully supported   : FALSE') {
+            throw "unsupported opt-in build advertised itself as supported"
+          }
+
+  format:
+    name: clang-format
+    runs-on: windows-2022
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # Pinned to the version in .pre-commit-config.yaml so a local run and CI
+      # agree exactly.
+      - name: Install clang-format
+        run: pip install clang-format==20.1.8
+
+      - name: Check formatting
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Recurse -File -Path include,src,tests `
+            -Include *.cpp,*.hpp | ForEach-Object { $_.FullName }
+          clang-format --style=file --dry-run --Werror $files
+          if ($LASTEXITCODE -ne 0) { throw "clang-format reported violations" }
+
+  tidy:
+    name: clang-tidy
+    runs-on: windows-2022
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Configure developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: Set up vcpkg
+        shell: pwsh
+        run: |
+          Add-Content -Path $env:GITHUB_ENV -Value "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT"
+
+      - name: Install clang-tidy
+        # 20.1.8 does not exist on PyPI, and releases older than 22 cannot
+        # parse the MSVC 19.52 standard library headers (they fail with
+        # "Unexpected compiler version, expected Clang 22 or newer").
+        # 22.1.8 is the verified version for this tree.
+        run: pip install clang-tidy==22.1.8
+
+      # Configure first so the generated Config.hpp and the compile database
+      # exist. clang-tidy is run through the database (-p) rather than with a
+      # hand-written -I/-D list: the hand-written list previously omitted
+      # VEILHOOK_EXPORTS/VEILHOOK_SHARED and produced clang-diagnostic-
+      # inconsistent-dllimport errors on correct code.
+      - name: Configure
+        run: cmake --preset msvc-x64-debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+
+      - name: Run clang-tidy
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Recurse -File -Path src,tests `
+            -Include *.cpp | ForEach-Object { $_.FullName }
+          # The header filter restricts reporting to first-party sources in this
+          # repository. The generated Config.hpp is produced by CMake and is not
+          # a file anyone edits, so linting it would only produce noise about
+          # a header guard we do not control.
+          clang-tidy -p out/build/msvc-x64-debug `
+            --extra-arg=-Wno-unused-command-line-argument `
+            -header-filter='.*[\\/](include|src|tests)[\\/].*' `
+            $files
+          if ($LASTEXITCODE -ne 0) { throw "clang-tidy reported violations" }

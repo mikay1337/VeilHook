@@ -1,0 +1,48 @@
+# ADR 0005 — Patch transaction
+
+- Status: **Proposed**
+- Date: 2026-12-15
+- Stage: 4
+- Owner approval: not requested yet
+
+## Context
+
+PRD §7.4 defines a ten-step activation transaction and requires that a patch
+which can leave executable code partially modified never reports ordinary
+success. PRD §11.2 forbids silently downgrading Safe to Unsafe. PRD §7.5
+requires Safe mode to reject cases where coordination cannot establish its
+conditions.
+
+## Proposed decision
+
+1. **A patch is a plan plus a transaction.** The plan is pure data (target,
+   original bytes, replacement bytes, strategy, trampoline reference). The
+   transaction applies it.
+2. **The ten steps are explicit and individually observable**: prepare, snapshot,
+   coordinate, revalidate, commit, flush, verify, publish, resume, and on failure
+   roll back. Each step can be failure-injected in tests.
+3. **Revalidation is mandatory and separate from the snapshot.** It exists
+   precisely to catch an external writer between preparation and commit.
+4. **Rollback failure is a distinct outcome.** `RollbackFailed` and
+   `TargetStateIndeterminate` are not "the patch failed"; they mean the target
+   state is unknown and the caller must not continue as if nothing happened.
+5. **Strategy selection is explicit.** Coldpatch and hotpatch are separate plans;
+   hotpatch is only chosen when the layout is proven compatible
+   (`PatchLayoutNotHotpatchable` otherwise).
+6. **Nothing is published before verification.** The dispatcher/registry state
+   becomes visible only after the committed bytes are verified.
+
+## Open questions requiring prototype evidence
+
+- Whether the commit can be made atomic for the whole displaced region, or whether
+  a torn read is unavoidable and must be described instead.
+- How to bound the time threads are held during coordination so the library
+  cannot deadlock against a thread that is itself hooking.
+- Whether verification should re-decode or byte-compare (both are proposed; cost
+  differs).
+
+## Consequences if accepted
+
+The transaction boundary is what makes rollback meaningful. It also makes every
+failure path a designed state rather than an accident, which is why failure
+injection is a Stage 4 acceptance criterion rather than an afterthought.

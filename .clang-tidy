@@ -1,14 +1,28 @@
 
+# llvm-prefer-static-over-anonymous-namespace is disabled because it directly
+# contradicts readability-static-definition-in-anonymous-namespace: one forbids
+# `static` inside an anonymous namespace, the other forbids the anonymous
+# namespace that would make `static` unnecessary. Anonymous namespaces are the
+# idiomatic C++ form, so the LLVM preference is dropped. (This comment must stay
+# outside the folded scalar below, where every line is part of the value.)
+#
+# clang-analyzer-optin.core.EnumCastOutOfRange is disabled because it models an
+# enum as a closed set of enumerators. Capability is deliberately an open
+# bitmask with a fixed underlying type, so combining flags necessarily produces
+# values that are not named enumerators; the cast is well-defined and required
+# by the design (ADR 0011).
 Checks: >-
   bugprone-*,
   -bugprone-easily-swappable-parameters,
   clang-analyzer-*,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
   cppcoreguidelines-slicing,
   cppcoreguidelines-special-member-functions,
   google-build-explicit-make-pair,
   google-readability-casting,
   llvm-*,
   -llvm-namespace-comment,
+  -llvm-prefer-static-over-anonymous-namespace,
   modernize-*,
   -modernize-raw-string-literal,
   performance-*,

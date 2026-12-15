@@ -1,0 +1,16 @@
+# Tests get a lighter lint policy than library sources, for two reasons that are
+# properties of the test code rather than of the project:
+#
+#   * Snitch's CHECK/REQUIRE macros expand to chained comparisons internally, so
+#     bugprone-chained-comparison fires on correct assertions.
+#   * Contract tests are *supposed* to contain seemingly redundant expressions
+#     (a == a style checks, x == x for a bitmask) and compile-time asserts whose
+#     whole point is restating a type or value. misc-redundant-expression would
+#     ask to delete the assertion.
+#
+# Everything else is inherited from the repository-wide .clang-tidy.
+InheritParentConfig: true
+
+Checks: >-
+  -bugprone-chained-comparison,
+  -misc-redundant-expression

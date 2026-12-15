@@ -12,9 +12,10 @@ reviewing dependencies and evidence.
 ## Stage 0 — Repository and engineering foundation
 
 Status: `[~]` complete and green locally; audited 2026-12-16. Hosted CI has
-never run (GitHub reports 0 workflow runs; `v2` has not been pushed), so the CI
-acceptance criterion remains `[~]`. Awaiting owner review and the first hosted
-CI run (report risk R1). Stage 1 must not start until this is signed off.
+never run (GitHub reports 0 workflow runs; `v2` has no upstream and has not been
+pushed), so the CI acceptance criterion remains `[~]`. Awaiting owner
+authorization to push `v2`, the first hosted CI run (report risk R1), and owner
+review. Stage 1 must not start until this is signed off.
 
 - [x] CMake project, C++23 configuration
 - [x] Compiler/platform/architecture detection and gate

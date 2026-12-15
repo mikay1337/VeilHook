@@ -728,3 +728,58 @@ hosted evidence: there are zero workflow runs. Recommended sequence:
    CI criterion `[x]` and sign off Stage 0.
 
 Stage 1 has not been started.
+
+---
+
+## 14. Hosted CI verification attempt (2026-12-16, second pass)
+
+This pass inspected the CI setup and queried GitHub without pushing anything
+(owner authorization to push was not given).
+
+### 14.1 Workflow and trigger configuration
+
+- The only workflow on disk in the working tree is `.github/workflows/windows.yml`.
+- Triggers: `push` and `pull_request` on branches `main`, `dev`, `v2`, plus
+  `workflow_dispatch`. Concurrency cancels in-progress runs per workflow+ref.
+- Jobs, all `runs-on: windows-2022`:
+  `build` (9 steps, 5-preset matrix), `gate` (4), `gate-x86` (5), `format` (4),
+  `tidy` (11).
+- The workflow parses as valid YAML.
+
+### 14.2 Branch and remote state
+
+- Local branch `v2` at `afbf37f`; working tree clean; **no upstream configured**.
+- `git ls-remote --heads origin` lists only `refs/heads/main`. There is no
+  `v2` (or `dev`) on the remote.
+- Remote default branch is `main`; `origin/main` is at `ab24245`
+  ("Implement core functionality for VeilHook library") and was last pushed
+  `2025-09-20`. `origin/main` still contains the ten old workflows
+  (`android.yml` … `windows.yml`).
+- `origin/main` is not `v2`; the new Stage 0 workflow exists only in the local
+  working tree.
+
+### 14.3 Hosted Actions status
+
+- `GET /repos/mikay1337/VeilHook/actions/runs` → **`total_count: 0`**.
+- `GET /repos/mikay1337/VeilHook/actions/workflows` → 10 workflows registered
+  from `main`; none has ever produced a run (even old `main` pushes have zero
+  runs, which may mean Actions has never been enabled/used on this repository,
+  or pushes never triggered the old workflows; this cannot be confirmed
+  unauthenticated).
+- **No run ID exists, no job results exist.** Hosted CI has not executed and
+  could not be executed without a push, which was not authorized.
+
+### 14.4 Status after this pass
+
+- No files were changed except this report section; no commit or push was made.
+- No ADR was modified; all eleven remain `Proposed` with `Owner approval: pending`.
+- The CI acceptance criterion stays `[~]`; Stage 0 remains `[~]`.
+- Stage 1 has not been started.
+
+### 14.5 What the owner must do to obtain hosted evidence
+
+1. Authorize and perform a push of branch `v2` to `origin`
+   (`git push -u origin v2`), or open a PR from `v2` into `main`/`dev`.
+2. Confirm GitHub Actions is enabled for the repository (the zero-run history
+   on `main` suggests it may need enabling in repository settings).
+3. Read the five job results from the run and record the run ID in §14.3.

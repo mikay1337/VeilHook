@@ -44,3 +44,23 @@ This is the highest-risk decision in the project. Getting it wrong produces
 intermittent corruption that no amount of unit testing finds, which is why it is
 a prototype stage with explicit acceptance criteria rather than a step inside
 Stage 5.
+
+## Implementation note (Stage 4, 2026-12-18)
+
+Implemented as proposed (`ThreadCoordinator` in
+`src/synchronization/`, `Win32ThreadCoordinator` in
+`src/platform/windows/`); see `docs/architecture/patch-transaction.md` §2-3
+and `docs/implementation/stage-reports/stage-4.md`. Status remains
+**Proposed** (owner approval pending). Evidence gathered:
+
+- Suspension **plus** instruction-pointer inspection is required and
+  implemented: ToolHelp snapshot, suspend all but the caller, `Rip` checked
+  against protected ranges, caller-stack check via `_ReturnAddress` /
+  `RtlWalkFrameChain`. Refusal (`ThreadCoordinationFailed`) is first-class;
+  partial suspensions always roll back; resume is scope-guarded (item 4).
+- Quiescence is demonstrated by test (frozen counter while coordinated,
+  resume on release and on scope exit; `./tests/test_thread_coordination`).
+- Still open: threads created after the snapshot are invisible to the
+  window (documented limitation, not fixed); no defense against a suspended
+  thread holding the loader lock (deadlock hazard documented); no in-flight
+  dispatch guarantee yet (item 5 awaits Stage 5's registry/dispatcher).

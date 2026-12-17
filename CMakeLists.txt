@@ -103,22 +103,27 @@ set(VEILHOOK_SOURCES
     src/instruction/relocation/CodeValidation.cpp
     src/instruction/relocation/PlatformRelocation.cpp
     src/memory/PlatformMemory.cpp
+    src/patch/PatchTransaction.cpp
     src/platform.cpp
+    src/synchronization/PlatformThreadCoordinator.cpp
+    src/synchronization/ThreadCoordinator.cpp
     src/trampoline/Trampoline.cpp
     src/version.cpp
 )
 
-# The Win32 memory backend and the x64 relocation backend are only compiled for
-# the supported configuration. Other opt-in configurations get
-# UnsupportedMemoryOperations from PlatformMemory.cpp and a PlatformRelocation
-# factory that fails with UnsupportedCapability instead of an unused backend
-# that appears implemented. The Zydis decoder backend follows the same rule:
-# opt-in configurations get UnsupportedInstructionDecoder from
-# PlatformDecoder.cpp.
+# The Win32 memory backend, the x64 relocation backend and the Win32 thread
+# coordinator are only compiled for the supported configuration. Other opt-in
+# configurations get UnsupportedMemoryOperations from PlatformMemory.cpp, a
+# PlatformRelocation factory that fails with UnsupportedCapability instead of
+# an unused backend that appears implemented, and an
+# UnsupportedThreadCoordinator from PlatformThreadCoordinator.cpp. The Zydis
+# decoder backend follows the same rule: opt-in configurations get
+# UnsupportedInstructionDecoder from PlatformDecoder.cpp.
 if (VEILHOOK_SUPPORTED_CONFIGURATION)
     list(APPEND VEILHOOK_SOURCES
         src/instruction/relocation/X64Relocation.cpp
         src/platform/windows/Win32Memory.cpp
+        src/platform/windows/Win32ThreadCoordinator.cpp
         src/platform/windows/x64/ZydisDecoder.cpp)
 endif()
 

@@ -22,9 +22,11 @@ set(VEILHOOK_TEST_SOURCES
     test_error.cpp
     test_memory.cpp
     test_memory_fake.cpp
+    test_patch_transaction.cpp
     test_platform.cpp
     test_relocation.cpp
     test_relocation_fuzz.cpp
+    test_thread_coordination.cpp
     test_trampoline.cpp
     test_version.cpp
 )

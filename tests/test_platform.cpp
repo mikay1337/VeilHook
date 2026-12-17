@@ -86,22 +86,22 @@ TEST_CASE("Names never collapse distinct values", "[platform]")  // NOLINT
 // Capability reporting
 //------------------------------------------------------------------------------
 TEST_CASE(
-    "Stage 3 advertises the implemented memory, decoding and relocation "
-    "capabilities",
+    "Stage 4 advertises the implemented memory, decoding, relocation and "
+    "patch-transaction capabilities",
     "[platform][capability]")  // NOLINT
 {
-  // PRD §10.3 and ADR-0011: only implemented features are advertised. Stage 3
-  // implements the five memory bits, InstructionDecoding and
-  // InstructionRelocation on the supported configuration; patching, hooking
-  // and interoperability bits are still absent.
+  // PRD §10.3 and ADR-0011: only implemented features are advertised. Stage 4
+  // implements the five memory bits, InstructionDecoding,
+  // InstructionRelocation, InlineColdPatch (the patch transaction's coldpatch
+  // plan) and ThreadCoordination on the supported configuration; hotpatch,
+  // hooking and interoperability bits are still absent.
   constexpr auto kMemoryCapabilities =
       Capability::QueryMemory | Capability::ChangeProtection |
       Capability::ExecutableAllocation | Capability::NearAllocation |
       Capability::FlushInstructionCache;
 
   constexpr auto kUnimplementedCapabilities =
-      Capability::InlineColdPatch | Capability::InlineHotPatch |
-      Capability::ThreadCoordination | Capability::FunctionHook |
+      Capability::InlineHotPatch | Capability::FunctionHook |
       Capability::MidHook | Capability::RegisterContext |
       Capability::SoftwareBreakpoint | Capability::HardwareBreakpoint |
       Capability::GeneratedCode | Capability::ForeignHookDetection |
@@ -121,6 +121,8 @@ TEST_CASE(
     CHECK(HasCapability(Capability::FlushInstructionCache));
     CHECK(HasCapability(Capability::InstructionDecoding));
     CHECK(HasCapability(Capability::InstructionRelocation));
+    CHECK(HasCapability(Capability::InlineColdPatch));
+    CHECK(HasCapability(Capability::ThreadCoordination));
   }
   else
   {
@@ -128,10 +130,12 @@ TEST_CASE(
     CHECK_FALSE(HasCapability(Capability::QueryMemory));
     CHECK_FALSE(HasCapability(Capability::InstructionDecoding));
     CHECK_FALSE(HasCapability(Capability::InstructionRelocation));
+    CHECK_FALSE(HasCapability(Capability::InlineColdPatch));
+    CHECK_FALSE(HasCapability(Capability::ThreadCoordination));
   }
 
   CHECK_FALSE(HasCapability(Capability::FunctionHook));
-  CHECK_FALSE(HasCapability(Capability::InlineColdPatch));
+  CHECK_FALSE(HasCapability(Capability::InlineHotPatch));
   CHECK_FALSE(HasCapability(Capability::GeneratedCode));
   CHECK_FALSE(HasCapability(Capability::SoftwareBreakpoint));
 }

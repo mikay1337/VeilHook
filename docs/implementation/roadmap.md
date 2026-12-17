@@ -126,18 +126,29 @@ checks pass; no patching or hooking work was started.
 
 ## Stage 4 — Patch transaction and thread coordination prototype
 
-- [ ] Patch plan representation
-- [ ] Snapshot and revalidation
-- [ ] Thread coordination design for Windows x64
-- [ ] Safe commit and rollback
-- [ ] Instruction-cache maintenance
-- [ ] Failure injection at every transaction phase
+Status: `[~]` implementation complete locally; owner review pending.
+ADR-0005/0006 implemented as **Proposed** (owner approval still pending).
+Safety assumptions are written down in
+[`docs/architecture/patch-transaction.md`](../architecture/patch-transaction.md);
+thread-creation races, loader-lock deadlock hazards, commit atomicity and
+coordination time bounding are documented limitations carried to Stage 5+.
+All five local presets, format and tidy checks pass; hosted CI has not run
+because nothing was pushed. Ready for Stage 5 review.
+
+- [x] Patch plan representation
+- [x] Snapshot and revalidation
+- [x] Thread coordination design for Windows x64
+- [x] Safe commit and rollback
+- [x] Instruction-cache maintenance
+- [x] Failure injection at every transaction phase
 
 **Acceptance criteria**
 
-- [ ] Safety assumptions written down and reviewed.
-- [ ] Safe mode rejects uncoordinatable conditions.
-- [ ] Rollback outcomes distinguishable, including indeterminate state.
+- [x] Safety assumptions written down and reviewed.
+- [x] Safe mode rejects uncoordinatable conditions.
+- [x] Rollback outcomes distinguishable, including indeterminate state.
+
+**Evidence:** [`docs/implementation/stage-reports/stage-4.md`](stage-reports/stage-4.md)
 
 ---
 

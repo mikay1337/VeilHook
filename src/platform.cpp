@@ -8,13 +8,15 @@ namespace VeilHook::platform
 namespace
 {
 
-// The compiled backend declares its capabilities here. Stage 3 ships the
-// Windows x64 memory backend, the Zydis-backed x64 decoder and x64 instruction
-// relocation with trampoline construction, so the five memory capabilities,
-// InstructionDecoding and InstructionRelocation are advertised only on the
-// supported configuration. Patching, interception and interoperability
-// capabilities are still absent (PRD §10.3: unsupported functionality returns
-// capability errors instead of placeholder code).
+// The compiled backend declares its capabilities here. Stage 4 ships the
+// Windows x64 memory backend, the Zydis-backed x64 decoder, x64 instruction
+// relocation with trampoline construction, and the patch transaction with
+// thread coordination, so the five memory capabilities,
+// InstructionDecoding, InstructionRelocation, InlineColdPatch and
+// ThreadCoordination are advertised only on the supported configuration.
+// InlineHotPatch, interception and interoperability capabilities are still
+// absent (PRD §10.3: unsupported functionality returns capability errors
+// instead of placeholder code).
 //
 // `static` rather than an anonymous namespace: it restricts linkage with fewer
 // lines and without changing name lookup.
@@ -25,7 +27,8 @@ namespace
     return Capability::QueryMemory | Capability::ChangeProtection |
            Capability::ExecutableAllocation | Capability::NearAllocation |
            Capability::FlushInstructionCache | Capability::InstructionDecoding |
-           Capability::InstructionRelocation;
+           Capability::InstructionRelocation | Capability::InlineColdPatch |
+           Capability::ThreadCoordination;
   }
   else
   {

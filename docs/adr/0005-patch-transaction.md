@@ -46,3 +46,22 @@ conditions.
 The transaction boundary is what makes rollback meaningful. It also makes every
 failure path a designed state rather than an accident, which is why failure
 injection is a Stage 4 acceptance criterion rather than an afterthought.
+
+## Implementation note (Stage 4, 2026-12-18)
+
+Implemented as proposed in `src/patch/PatchTransaction.{hpp,cpp}`; see
+`docs/architecture/patch-transaction.md` and
+`docs/implementation/stage-reports/stage-4.md`. Status remains **Proposed**
+(owner approval pending). Evidence gathered:
+
+- All six items are realized in code: plan-as-data, ten observable steps,
+  separate mandatory revalidation under coordination, distinct
+  Indeterminate outcome, explicit hotpatch rejection (501), and
+  publish-after-verify-only.
+- Failure injection exists at every phase (`TransactionControls::inject_failure`)
+  plus coordinator/memory/sink fakes; tests assert byte-exact rollback and
+  outcome classification for each injected phase.
+- Open questions: the commit is **not** atomic (quiescence is relied upon,
+  a torn read past coordination is not excluded); no coordination time bound
+  exists yet; verification is byte-compare (chosen over re-decode for cost).
+  These remain open for Stage 5.

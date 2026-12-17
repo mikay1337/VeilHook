@@ -39,7 +39,7 @@ inferred from one another, and must be validated independently.
 |---|---|---|---|
 | `Platform` | Operating system or execution environment: Windows, Linux, Android, macOS. | `enum class Platform : std::uint8_t` in `include/VeilHook/Platform.hpp` (`Unknown`, `Windows`, `Linux`, `Android`, `MacOS`). | Compile time: `detail::DetectPlatform()` from compiler/platform predefined macros, exposed by `CurrentPlatform()` / `platform::Current()`. Configure time: the gate in `cmake/toolchain.cmake` accepts Windows only and records `kConfiguredPlatform` in the generated `VeilHook/Config.hpp`. |
 | `Architecture` | CPU architecture family: x86, x64, ARM32, ARM64. | `enum class Architecture : std::uint8_t` in `Platform.hpp` (`Unknown`, `X86`, `X64`, `Arm32`, `Arm64`). | Compile time: `detail::DetectArchitecture()` from architecture predefined macros, exposed by `CurrentArchitecture()` / `platform::CurrentArchitecture()`. Configure time: the gate accepts x64 only and records `kConfiguredArchitecture` in `Config.hpp`. |
-| `InstructionSet` | Instruction set or execution mode relevant to decoding, relocation, and code emission, for example x86-64, AArch64, ARM, and Thumb-2. | No public enum or source declaration exists in Stage 0. `docs/architecture/platform-abstraction.md` and ADR 0004 plan an internal `InstructionSet` decoder interface for Stage 2. | To be owned by the decoder/codegen layer at its boundary (Stage 2+). This ADR allocates no `InstructionSet` enum values and fixes no exhaustive ISA list. |
+| `InstructionSet` | Instruction set or execution mode relevant to decoding, relocation, and code emission, for example x86-64, AArch64, ARM, and Thumb-2. Selection/execution mode may be target-specific rather than process-wide. | No public enum or source declaration exists in Stage 0. `docs/architecture/platform-abstraction.md` and ADR 0004 plan an internal `InstructionSet` decoder interface for Stage 2. | To be owned by the decoder/codegen layer at its boundary (Stage 2+). The decoder/code-generation layer must validate the applicable execution mode for the target instructions before decoding or relocating them. This ADR allocates no `InstructionSet` enum values and fixes no exhaustive ISA list. |
 | `Abi` | Binary interface contract of the current process/build configuration (the process/build ABI). | `enum class Abi : std::uint8_t` in `Platform.hpp` (`Unknown`, `Win64`, `SysVAmd64`, `Aapcs64`). | Compile time: `detail::DetectAbi()` resolves an explicit (platform, architecture) mapping, exposed by `CurrentAbi()` / `platform::CurrentAbi()`. Configure time: the gate accepts only the supported configuration; `Config.hpp` records `kSupportedConfiguration`. |
 
 Rules that follow from the separation:
@@ -50,9 +50,19 @@ Rules that follow from the separation:
 - `Architecture` identifies a family, not every instruction-set detail. ARM32
   and Thumb-2 are distinct instruction sets/modes and must not be treated as
   interchangeable; x86 and x86-64 (64-bit mode) are distinct modes as well.
-- `InstructionSet` is selected/validated by the decoder and codegen layer. An
-  architecture does not by itself determine every instruction-set detail; a
+- Instruction-set selection and execution mode may be target-specific rather
+  than process-wide. In the ARM32 ARM/Thumb mixed-mode case, code in one
+  process or even one function range may contain both ARM and Thumb-2
+  instruction streams, switching mode per target (for example via the low bit
+  of a branch target address). A single process-wide "ARM32 instruction set"
+  assumption is therefore wrong; the execution mode is a property of the
+  specific target instructions.
+- `InstructionSet` is selected and validated by the decoder and codegen layer.
+  An architecture does not by itself determine every instruction-set detail; a
   mapping from architecture to instruction set must be explicit and validated.
+  The decoder/code-generation layer must validate the applicable execution mode
+  of the target instructions before decoding or relocating them, and must
+  report an unsupported mode/instruction explicitly rather than guessing.
 - This ADR does not introduce an exhaustive list of ISA variants. Additional
   values are a separate design decision when the decoder/codegen layer is
   implemented, following the PRD (`§4.2`, `§10.4`) and ADR 0004.
@@ -87,8 +97,15 @@ Rules that follow from the separation:
 `if constexpr` over the constexpr results of `detail::DetectPlatform()` and
 `detail::DetectArchitecture()` (`include/VeilHook/Platform.hpp`). This is
 appropriate for a small, fixed compile-time mapping: non-taken branches are
-discarded, an unrecognised pair returns `Abi::Unknown`, and unsupported paths
-cannot compile into a misleading implementation. Its limitations are:
+discarded and an unrecognised or ambiguous `(Platform, Architecture)` pair
+resolves to `Abi::Unknown`. That resolution does **not** by itself cause a
+compilation failure: `if constexpr` here only selects which ABI value is
+returned, so an unsupported pairing may still compile and report
+`Abi::Unknown`. Whether a build configuration is supported is decided
+independently by the configure gate in `cmake/toolchain.cmake` (§5), which
+rejects unsupported configurations by default. `if constexpr` must not be
+described or relied on as the mechanism that rejects unsupported
+configurations. Its limitations are:
 
 - It relies entirely on compiler predefined macros and the two inputs
   (`Platform`, `Architecture`); it cannot observe runtime state, OS version,
@@ -155,6 +172,17 @@ Rules:
   silent new feature.
 - `HasCapability(value)` tests `(platform::Capabilities() & value) == value`;
   operators `|`, `&`, `~`, `&=`, `^=`, `|=` preserve 64-bit semantics.
+- **Complement semantics.** `operator~` is a raw 64-bit bitwise NOT (implemented
+  as `~static_cast<std::uint64_t>(value)` in `Platform.hpp`). A complemented
+  `Capability` mask therefore also sets every reserved and unallocated bit
+  (for example, `~Capability::None` sets all reserved ranges and unallocated
+  positions), not just the currently assigned feature bits. A complemented
+  value is a masking primitive (for example, `bits &= ~Capability::X` clears
+  one bit); it must **not** be treated as an advertised capability set or
+  compared against `platform::Capabilities()` without first masking to the
+  assigned capability bits / validating it. This ADR documents the current raw
+  mask semantics and does not change it in Stage 0 source; all existing
+  capability bit assignments are preserved.
 
 ### 4. `IsSupportedTarget()` — intended semantics and naming
 
@@ -194,7 +222,7 @@ semantics are those stated here.
   working on platform-agnostic layers only; it emits a warning and is not an
   assertion of platform support. Enabling it must not cause unsupported
   backends to advertise capabilities they do not implement. In Stage 0
-  `BackendCapabilities()` unconditionally returns `Capability::None`, and
+  `platform::Capabilities()` unconditionally returns `Capability::None`, and
   `kSupportedConfiguration` / `IsSupportedTarget()` are `false` on such
   configurations. A successful configure/build under this option must not be
   interpreted as platform support.

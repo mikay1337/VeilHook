@@ -65,6 +65,7 @@ enum class Abi : std::uint8_t
 // an unimplemented feature is a compile-time false, never a runtime surprise
 // disguised as success.
 //------------------------------------------------------------------------------
+// NOLINTNEXTLINE(performance-enum-size)  // fixed 64-bit mask (ADR-0011)
 enum class Capability : std::uint64_t
 {
   None = 0,
@@ -93,9 +94,7 @@ enum class Capability : std::uint64_t
   HardwareBreakpoint = 1ULL << 28,
   GeneratedCode = 1ULL << 29,
 
-  // Interoperability
-  ForeignHookDetection = 1ULL << 40,
-  ForeignHookChaining = 1ULL << 41,
+  // Bits 40-63 are reserved.
 };
 
 VEILHOOK_NODISCARD constexpr auto operator|(Capability lhs,

@@ -34,7 +34,7 @@ Not implemented today, and therefore not advertised:
 
 - Relocation, trampolines, code emission.
 - Patch transactions and thread coordination.
-- Any hook API, breakpoint API, register context, or foreign-hook adapter.
+- Any hook API, breakpoint API, or register context.
 
 On the supported Windows x64 configuration
 `VeilHook::platform::Capabilities()` advertises the five implemented memory
@@ -55,7 +55,7 @@ VeilHook.hpp            umbrella: curated public headers only
         │
    public API           (Stage 5+) HookBuilder, HookHandle, HookContext, ...
         │
-   engine               (Stage 4+) patch transaction, dispatcher, registry
+   engine               (Stage 4+) patch transaction, single-hook registry
         │
    codegen / trampoline (Stage 3) relocation, trampoline construction
         │
@@ -114,9 +114,8 @@ exists in the architecture from Stage 0 so that no public API can promise
 ## 6. What this document deliberately does not decide
 
 Open items that require prototype evidence (PRD §16) are not resolved here:
-thread coordination protocol, hotpatch layout set, multihook ordering, static
-copy coordination, callback exception policy, move-only callables, code builder
-safety contract, register context coverage, breakpoint handler ownership,
-foreign adapter support matrix, ARM32 codegen, and license.
+thread coordination protocol, hotpatch layout set, callback exception policy,
+move-only callables, code builder safety contract, register context coverage,
+breakpoint handler ownership, ARM32 codegen, and license.
 
 Each must become an ADR with status `Accepted` only after it has test evidence.

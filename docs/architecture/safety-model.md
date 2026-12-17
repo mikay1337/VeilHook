@@ -58,8 +58,8 @@ the target may now be in an unknown state.
 Safe does **not** mean "cannot crash". It means "does not knowingly proceed
 while a required precondition is known to be false". Specifically:
 
-- Safe cannot protect against a foreign hook installed between revalidation and
-  commit by another thread, except to detect that coordination was impossible.
+- Safe cannot protect against a third-party patch installed between revalidation
+  and commit by another thread, except to detect that coordination was impossible.
 - Safe cannot verify that the caller's function signature matches the target's
   actual signature. That is the typed-API boundary (PRD §6.2), and a wrong cast
   is a caller error.
@@ -88,8 +88,8 @@ another thread may still be executing in it** (PRD §6.7, §11.2).
 - Building a hook is single-threaded per handle.
 - Activating a hook coordinates relevant threads; the exact strategy is a
   Stage 4 decision with test evidence (ADR 0006, Proposed).
-- The registry/dispatcher must be safe for concurrent dispatch once published,
-  using state published consistently after the patch is verified.
+- The single-hook ownership registry must be safe for concurrent dispatch once
+  published, using state published consistently after the patch is verified.
 - Recursion through a hook is bounded and observable (`HookRecursionLimit`), not
   an unbounded stack overflow.
 

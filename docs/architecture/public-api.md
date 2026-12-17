@@ -36,6 +36,10 @@ breaks the default build.
 4. **Explicit capability reporting.** `platform::Capabilities()` describes what
    the compiled backend can do. A caller that checks a capability before using
    a feature will never be surprised by a stub.
+5. **Revision 2026-12-18 (owner-approved, pre-1.0).** The former
+   interoperability capability bits 40–41 and error codes 700–703 were removed
+   with their feature. Those numeric positions (and error category 7) remain
+   reserved and must not be reused.
 5. **Honest platform gate.** Configuring for anything other than Windows x64
    fails with a message, rather than producing a build that looks supported.
 

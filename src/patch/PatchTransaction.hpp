@@ -160,8 +160,8 @@ struct PatchResult
 // Publication sink
 //
 // Invoked exactly once, during the Publish step, after Verify. This is the
-// registry/dispatcher publication point of PRD §7.4 step 8: Stage 5's hook
-// registry will install its dispatcher state here. Stage 4 has no registry,
+// single-hook registry publication point of PRD §7.4 step 8: Stage 5's hook
+// registry will install its hook record here. Stage 4 has no registry,
 // so the default sink is a no-op and tests supply a recording sink to prove
 // the publish-before/after ordering against verification.
 //------------------------------------------------------------------------------

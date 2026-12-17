@@ -8,11 +8,17 @@
 **Initial release target:** Windows x64, in-process  
 **Language baseline:** C++23  
 
+Revision note (owner scope decision, 2026-12-18): same-address multihook and
+foreign-hook interoperability (adapters, chaining, named-library detection)
+were removed from product scope. VeilHook supports a single active hook per
+target address per runtime instance. `HookContext` retains only
+`call_original()` and `request_disable_self()`. There is no `call_next()`.
+
 ---
 
 ## 1. Executive summary
 
-VeilHook is a modern C++23, in-process function and execution-flow hooking library designed around explicit safety policies, strongly typed hook targets, transactional construction/activation, and controlled interoperability with other hooking libraries.
+VeilHook is a modern C++23, in-process function and execution-flow hooking library designed around explicit safety policies, strongly typed hook targets, and transactional construction/activation.
 
 The library is intended to support multiple operating systems and CPU architectures. Development must begin with **Windows x64 only**. The design must preserve clear platform and architecture boundaries so that additional targets can be implemented incrementally after the Windows x64 implementation has passed its functional, correctness, concurrency, stress, and security-oriented acceptance criteria.
 
@@ -26,8 +32,6 @@ VeilHook will provide these major capabilities over its roadmap:
 - Function detours using function pointers or capturing lambdas.
 - Custom machine-code generation for advanced hooks.
 - Register-context callbacks with read-only and mutable typed register views.
-- Multiple VeilHook hooks attached to the same address, including hooks created through different managers and supported shared-runtime instances.
-- External-hook detection and adapter-based interoperability for selected public libraries, initially MinHook and PolyHook where the required compatibility can be proven.
 - Explicit `Safe` and `Unsafe` construction policies.
 
 The key product principle is:
@@ -50,7 +54,7 @@ The public API should be expressive and compact. A caller should be able to read
 4. what kind of target callback or generated code will run;
 5. when the hook is actually activated.
 
-The internal architecture must keep decoding, relocation, code generation, memory management, patching, thread coordination, callback dispatch, register contexts, breakpoint handling, and foreign-hook adapters independently testable.
+The internal architecture must keep decoding, relocation, code generation, memory management, patching, thread coordination, callback dispatch, register contexts, and breakpoint handling independently testable.
 
 ### 2.1 Product principles
 
@@ -58,8 +62,7 @@ The internal architecture must keep decoding, relocation, code generation, memor
 2. **Build is not activation.** `.build()` prepares and validates a hook. It does not silently patch executable code or enable the hook.
 3. **Strong typing first.** Function targets should be signature-checked at compile time whenever the source type provides enough information.
 4. **No false portability.** Architecture-specific behavior must be represented by architecture-specific backends and capabilities.
-5. **One address, one coordinated VeilHook patch.** Multiple VeilHook hooks on the same address must be managed through a single dispatcher/patch ownership model rather than overwriting one another.
-6. **Explicit foreign interoperability.** Detection is not the same as compatibility. An adapter may report a foreign hook as detected-only, compatible, or unsupported.
+5. **One address, one VeilHook hook.** A second VeilHook hook on the same address in the same runtime instance is refused with `HookAlreadyExists`; there is no multihook chain or dispatcher sharing.
 7. **Test each feature before adding the next.** Every stage must pass its acceptance criteria before implementation proceeds to the next stage.
 8. **No silent downgrade.** If a requested safe strategy cannot be satisfied, return a structured error rather than silently switching to an unsafe strategy.
 
@@ -74,11 +77,9 @@ The internal architecture must keep decoding, relocation, code generation, memor
 - Design the architecture for later Windows x86/ARM64, Linux x86/x64/ARM64, Android ARM32/ARM64, and macOS x64/ARM64 ports.
 - Support in-process hooking only.
 - Support safe and unsafe hook construction policies.
-- Support typed function replacement and function chaining.
+- Support typed function replacement.
 - Support generated machine-code targets and register-context targets.
-- Support multiple VeilHook hooks on the same source address.
-- Define deterministic hook ordering and `call_next` / `call_original` behavior.
-- Provide a documented foreign-hook adapter framework.
+- Define single-hook `call_original` behavior.
 - Provide unit, integration, stress, fuzz, sanitizer, and benchmark infrastructure.
 - Provide examples that compile and run on every supported platform/architecture combination as the roadmap expands.
 
@@ -89,8 +90,7 @@ The internal architecture must keep decoding, relocation, code generation, memor
 - Injectors, loaders, process manipulation, or remote thread creation.
 - Anti-cheat bypass, stealth, evasion, or concealment features.
 - Arbitrary binary rewriting or a general-purpose JIT compiler.
-- Guaranteeing safe chaining with every unknown third-party hooking library.
-- Automatically taking ownership of a foreign library's trampoline without a documented and tested way to obtain it.
+- Third-party hooking library interoperability (adapters or chaining).
 - Supporting every CPU instruction or every ABI in the first release.
 - Supporting all target operating systems and architectures simultaneously.
 
@@ -149,7 +149,7 @@ The public target factories should initially include:
 
 | Factory | Purpose | Callback / payload |
 |---|---|---|
-| `CreateFunctionHook(...)` | Replace or chain a callable function | Function pointer or compatible callable/lambda |
+| `CreateFunctionHook(...)` | Replace a callable function | Function pointer or compatible callable/lambda |
 | `CreateCodeHook(...)` | Generate a custom code body | Architecture-aware `CodeBuilder` |
 | `CreateRegisterHook(...)` | Observe or modify saved CPU state at an interception point | Read-only or mutable register/context callback |
 
@@ -273,7 +273,7 @@ Incorrect target signatures must fail at compile time wherever the source type m
 
 For raw addresses, `.source<Fn>(address)` provides the expected signature. Runtime validation still cannot prove that the address really implements the declared C++ type; the caller is responsible for supplying a truthful signature and compatible ABI.
 
-### 6.4 HookContext and chaining
+### 6.4 HookContext and original call
 
 Function callbacks may optionally receive `const HookContext<Fn>&`.
 
@@ -290,7 +290,7 @@ auto result = HookBuilder{}
     .jump_with_inline()
     .target(CreateFunctionHook(
         [](int x, int y, const HookContext<Fn>& context) -> int {
-            const int value = context.call_next(x, y) + 1337;
+            const int value = context.call_original(x, y) + 1337;
             context.request_disable_self();
             return value;
         }
@@ -300,14 +300,13 @@ auto result = HookBuilder{}
 
 Required semantics:
 
-- `call_next(args...)`: invoke the next VeilHook callback in the current chain; if there is no next callback, invoke the original implementation.
-- `call_original(args...)`: bypass all VeilHook callbacks and invoke the original trampoline, only when a valid original continuation exists.
+- `call_original(args...)`: invoke the original function through the trampoline, only when a valid original continuation exists.
 - `request_disable_self()`: request that this hook stop receiving new dispatches without synchronously waiting for its own active callback to finish.
 - The library must document recursion behavior, exceptions, re-entrancy, thread safety, and whether callbacks may call other hooked functions.
 
 The API must not use a blocking `disable()` call from inside a callback if it can wait for the current callback to exit and deadlock. `request_disable_self()` is the preferred callback-safe operation.
 
-The chain model must distinguish the logical original function from the next callback. The terms `call_next` and `call_original` must never be used interchangeably.
+There is no callback chain and no `call_next()`. One active VeilHook hook per target address is supported; a second hook on the same address in the same runtime instance is rejected with `HookAlreadyExists`.
 
 ### 6.5 Generated code target
 
@@ -465,7 +464,7 @@ Breakpoint requirements:
 
 Safe mode is the default policy. It must perform all checks that VeilHook can reasonably perform and must refuse an operation if a required safety condition cannot be established.
 
-Safe mode is not a security boundary against malicious code executing in the same process. It cannot guarantee that arbitrary third-party code will not modify the same memory, that a foreign hook is correctly described, or that the process will never crash for unrelated reasons.
+Safe mode is not a security boundary against malicious code executing in the same process. It cannot guarantee that arbitrary third-party code will not modify the same memory, or that the process will never crash for unrelated reasons.
 
 ### 7.2 Safe-mode requirements
 
@@ -481,7 +480,7 @@ Before activation, Safe mode must validate, as applicable:
 8. The selected patch strategy is valid for the target layout.
 9. The target callback signature and ABI contract are compatible where statically knowable.
 10. Required thread coordination can be completed according to the selected Safe policy.
-11. The target is not already patched by an unknown or unsupported foreign hook, unless an adapter proves a supported integration path.
+11. The target does not already contain an unexpected third-party patch. Safe mode rejects such a target during generic build validation (for example, PatchStrategyUnavailable or PatchVerificationFailed); there is no adapter or chaining path.
 12. Memory protection and instruction-cache state can be restored/flushed as required by the platform.
 13. All resources needed for activation are prepared before the target bytes are modified.
 14. Failure paths restore the prior target state and release uncommitted resources.
@@ -494,8 +493,6 @@ Unsafe mode is an explicit escape hatch for advanced users. It may permit:
 
 - Raw address sources with caller-supplied type/ABI assumptions.
 - Custom generated code with reduced semantic validation.
-- Caller-supplied foreign continuation/trampoline information.
-- Best-effort handling for an unknown foreign patch when the caller explicitly accepts responsibility.
 - Selected patching methods that cannot satisfy all Safe guarantees.
 
 Unsafe mode must still enforce fundamental implementation integrity:
@@ -520,7 +517,7 @@ Patch activation must be treated as a transaction:
 5. Apply the patch using the platform-specific write strategy.
 6. Perform required instruction-cache maintenance.
 7. Verify the committed bytes and protections.
-8. Publish dispatcher/registry state consistently.
+8. Publish the single-hook ownership registry state consistently.
 9. Resume/release coordinated threads.
 10. On failure, restore the original bytes/protections and registry state where possible; report rollback failure distinctly.
 
@@ -548,64 +545,44 @@ Disabling a hook and reclaiming its trampoline are separate concerns.
 
 The implementation must use a safe lifetime strategy such as reference-counted dispatch state, epochs, hazard-style tracking, quiescent-state tracking, or another justified mechanism. The selected approach must be documented and stress-tested.
 
-No trampoline, relay, callback closure, dispatcher node, or generated code may be freed while any in-flight execution can still reach it.
+No trampoline, relay, callback closure, hook record, or generated code may be freed while any in-flight execution can still reach it.
 
 ---
 
-## 8. Multihook and dispatch requirements
+## 8. Single-hook dispatch requirements
 
-### 8.1 Same-address hooks within VeilHook
+### 8.1 One active hook per address
 
-Multiple function hooks targeting the same source address must share one VeilHook-owned patch/dispatcher for that address.
-
-The library must not install independent entry patches that overwrite one another.
+VeilHook supports a single active hook per target address per runtime
+instance. The first hook to own an address installs the patch; a second
+VeilHook hook at the same address in the same runtime instance is refused with
+`HookAlreadyExists` and must not overwrite the existing patch.
 
 Required cases:
 
-- Multiple hooks created from one `HookManager`.
-- Multiple hooks created from different `HookManager` instances using the same VeilHook runtime.
-- Multiple callbacks attached and detached while calls are in flight.
 - Multiple threads calling the same hooked function.
 - Re-entrant calls into the same hooked function.
-- A callback calling `call_next()`.
 - A callback calling `call_original()`.
 - One callback requesting self-disable.
-- A hook being removed while other hooks at the address remain active.
+- A hook being disabled/reset while other threads are calling it.
 
-### 8.2 Ordering
+There is no callback chain, no `call_next()`, no ordering/priority model, and
+no multiple-manager sharing claim.
 
-The proposed default ordering is **NewestFirst** (last registered callback executes first), because it composes naturally with middleware-style wrapping. This is a proposed product default and must be confirmed with prototype tests before the public contract is frozen.
+### 8.2 Library copies
 
-The API should eventually support explicit ordering or priority, for example:
+Independent static copies of VeilHook in one process cannot coordinate hook
+ownership. Safe mode must document that limitation and must not claim
+cross-copy duplicate detection it cannot perform.
 
-```cpp
-.order(HookOrder::NewestFirst)
-.priority(100)
-```
+### 8.3 Dispatch performance
 
-Priority must have deterministic tie-breaking rules. The implementation must not use unspecified container iteration order.
-
-### 8.3 Shared runtime across library copies
-
-A normal process-local singleton is insufficient when two separately statically linked copies of VeilHook are loaded into one process.
-
-The architecture must distinguish:
-
-- Multiple managers sharing one VeilHook runtime instance.
-- Multiple shared-library consumers using the same VeilHook shared runtime.
-- Independent static copies of VeilHook.
-
-The initial MVP must guarantee same-address coordination for managers using the same runtime instance. Cross-module coordination should use a versioned, process-wide coordinator/ABI or another explicit mechanism. If two independent static copies cannot coordinate, Safe mode must detect/declare the limitation where possible and must not claim shared multihook support for that scenario.
-
-### 8.4 Dispatch performance
-
-The dispatcher should minimize overhead, but correctness and reclamation safety take priority. Benchmark at least:
+Dispatch should minimize overhead, but correctness and reclamation safety take
+priority. Benchmark at least:
 
 - No hook baseline.
 - One disabled/prepared hook.
 - One active hook.
-- Multiple chained hooks (2, 4, 8, 16 where feasible).
-- `call_next()` chain.
 - `call_original()` bypass.
 - Multi-threaded contention.
 
@@ -613,55 +590,18 @@ No performance target may be advertised until measured on documented hardware/co
 
 ---
 
-## 9. External hook interoperability
+## 9. Foreign modifications (out of scope)
 
-### 9.1 Supported integration model
+Foreign-hook interoperability is out of scope (owner decision, 2026-12-18;
+ADR-0009 rejected). VeilHook provides no MinHook/PolyHook adapters, no
+named-library detection, no foreign-hook chaining, and no capability bits or
+error codes for interoperability.
 
-VeilHook will use explicit adapters for selected public hooking libraries. Initial adapter research targets:
-
-- MinHook.
-- PolyHook.
-
-An adapter may expose one or more capability levels:
-
-1. **Recognized:** pattern/metadata suggests the foreign library is present.
-2. **Detected:** a foreign patch is confirmed, but no safe continuation is available.
-3. **Inspectable:** adapter can reliably inspect the foreign hook state.
-4. **Chainable:** adapter can obtain a valid continuation and define ownership/lifetime semantics.
-5. **Coordinated:** both libraries can cooperate through a documented shared protocol.
-
-Detection alone must never be presented as chainability.
-
-### 9.2 Safe-mode behavior
-
-- No foreign hook detected: proceed if all other checks pass.
-- Existing VeilHook hook: join the existing VeilHook dispatcher.
-- Known library detected but no tested adapter path: reject with `ForeignHookDetected` or `ForeignHookUnsupported`.
-- Adapter supports detection only: report the detection and reject Safe chaining.
-- Adapter supports chainable integration for the exact tested library version/configuration: permit only the tested path.
-- Unknown foreign patch: reject.
-
-### 9.3 Unsafe-mode behavior
-
-Unsafe mode may allow a caller to provide an explicit continuation/trampoline or custom adapter. VeilHook must not guess the trampoline address from a jump pattern and treat it as trustworthy.
-
-### 9.4 Adapter testing
-
-Each adapter must have integration tests covering:
-
-- Supported library version(s).
-- Library initialization and shutdown state.
-- Hook created but disabled.
-- Hook enabled.
-- Hook disabled.
-- Hook already present at the target.
-- Chaining order and original continuation correctness.
-- Foreign library removing its hook while VeilHook is active.
-- VeilHook removing its hook while the foreign library remains active.
-- Concurrent enable/disable where supported.
-- Unknown/newer version behavior.
-
-The exact compatibility contract must be documented per adapter. No adapter should be labelled Safe until its supported cases have reproducible tests.
+Safe mode must still refuse a target that already contains an unexpected or
+third-party patch during generic build validation (§7.2). A target whose bytes
+change between build and enable is rejected by mandatory revalidation
+(`PatchTargetModified`). VeilHook must not infer a foreign trampoline from
+bytes and treat it as a continuation.
 
 ---
 
@@ -698,7 +638,6 @@ src/
   common/
   core/
     hook_registry/
-    dispatcher/
     lifecycle/
     transaction/
     error/
@@ -712,7 +651,6 @@ src/
   synchronization/
   context/
   breakpoint/
-  interop/
   platform/
     windows/
       x64/
@@ -724,7 +662,7 @@ src/
 - Decoder and relocation must not own platform memory protection policy.
 - Code generation must not directly modify target memory.
 - Patch engine must not interpret user callback signatures.
-- Registry/dispatcher must not depend on a specific instruction decoder.
+- The single-hook ownership registry must not depend on a specific instruction decoder.
 - Platform backends must implement explicit interfaces and declare capabilities.
 - Unsupported platform/architecture functionality must return capability errors rather than compile placeholder code that appears implemented.
 
@@ -762,8 +700,6 @@ Initial error categories should include:
 - Jump range failure.
 - Memory protection failure.
 - Thread coordination failure.
-- Foreign hook detected/unsupported.
-- Adapter version unsupported.
 - Signature/ABI contract unavailable.
 - Callback/code generation validation failure.
 - Activation transaction failure.
@@ -807,7 +743,7 @@ For each stage:
 - catch and ignore callback exceptions without a documented policy.
 - free executable memory while in-flight execution may still reference it.
 - use a global singleton without documenting cross-module/static-copy limitations.
-- infer a foreign trampoline from bytes and label it safe without an adapter contract.
+- infer a trampoline from bytes and label it safe without evidence.
 - implement architecture-specific instructions in generic core code.
 - add large dependencies without documenting why they are required.
 - modify unrelated modules while implementing a feature stage.
@@ -823,8 +759,6 @@ docs/
     overview.md
     public-api.md
     safety-model.md
-    multihook.md
-    interoperability.md
     platform-abstraction.md
     instruction-relocation.md
     testing-strategy.md
@@ -835,10 +769,11 @@ docs/
     0004-decoder-and-relocator.md
     0005-patch-transaction.md
     0006-thread-coordination.md
-    0007-hook-registry-and-dispatch.md
+    0007-hook-registry-and-dispatch.md (Rejected)
     0008-callback-lifetime-and-reclamation.md
-    0009-foreign-hook-adapters.md
+    0009-foreign-hook-adapters.md (Rejected)
     0010-breakpoint-architecture.md
+    0012-single-hook-ownership.md
   implementation/
     roadmap.md
     stage-reports/
@@ -1005,33 +940,31 @@ The sequence below is mandatory as a default. The owner may approve reordering a
 - Handle lifecycle does not release resources still in use.
 - Unsupported cases fail safely.
 
-### Stage 6 — Capturing lambda, HookContext, and VeilHook multihook
+### Stage 6 — Capturing lambda, HookContext, and single-hook callback lifetime
 
 **Scope**
 - Capturing lambda ownership.
-- `HookContext<Fn>`.
-- `call_next()` and `call_original()`.
+- `HookContext<Fn>` with `call_original()` (no `call_next()`; no chains).
 - `request_disable_self()`.
-- Same-address dispatcher/registry.
-- Multiple HookManager instances sharing one runtime.
-- Deterministic chain ordering (proposed default: NewestFirst).
+- Single active hook per target address: a second VeilHook hook at the same
+  address in the same runtime instance is refused with `HookAlreadyExists`
+  (ADR-0012).
 
 **Tests**
 - Captured state lifetime after builder scope ends.
 - Move-only callable support decision and tests (or explicitly document unsupported callables).
-- 1/2/4/8/16 hook chain behavior.
-- `call_next` order and `call_original` bypass.
-- Attach/detach during concurrent calls.
+- Single-hook `call_original()` bypass.
+- Enable/disable during concurrent calls.
 - Self-disable during callback.
 - Recursive calls.
-- Multiple managers on same address.
-- High-contention stress test with randomized add/remove/call operations.
+- Duplicate same-address hook rejection with `HookAlreadyExists`.
+- High-contention stress test with randomized enable/disable/call operations.
 
 **Acceptance criteria**
-- Same-runtime same-address hooks never overwrite the VeilHook dispatcher patch.
-- Ordering and continuation semantics are deterministic.
+- A same-address second hook is refused and never overwrites the existing patch.
+- Original-call and self-disable semantics are deterministic for the single hook.
 - In-flight callbacks retain valid callback and trampoline state.
-- All multihook stress tests pass under available race/sanitizer tooling.
+- All single-hook stress tests pass under available race/sanitizer tooling.
 
 ### Stage 7 — Safe hotpatch strategy
 
@@ -1144,28 +1077,14 @@ The sequence below is mandatory as a default. The owner may approve reordering a
 - Resource exhaustion returns a useful error.
 - No claim of process-wide coverage unless new threads are correctly handled.
 
-### Stage 12 — Foreign hook detection and adapters
+### Stage 12 — Withdrawn (foreign-hook interoperability removed)
 
-**Scope**
-- Foreign patch classification framework.
-- MinHook adapter research/prototype.
-- PolyHook adapter research/prototype.
-- Adapter capability levels and version matrix.
-- User-supplied continuation path in Unsafe mode.
-
-**Tests**
-- Foreign hook present before VeilHook build.
-- Foreign hook installed after VeilHook build but before enable.
-- Known library but unsupported version.
-- Detected-only adapter behavior.
-- Chainable adapter behavior only where proven.
-- Foreign hook removal and VeilHook removal in both orders.
-- Corrupted/ambiguous patch bytes.
-
-**Acceptance criteria**
-- Safe mode rejects unknown or non-chainable foreign hooks.
-- No adapter claims support without integration tests.
-- Unsafe interoperability requires explicit caller acknowledgement and valid continuation data.
+Removed by owner decision on 2026-12-18 (ADR-0009 rejected). No foreign-hook
+detection framework, MinHook/PolyHook adapters, chaining, capability levels,
+version matrix, or Unsafe foreign continuation will be implemented. Generic
+rejection of pre-existing/unexpected target patches is part of Stage 5 build
+validation and Stage 4 transaction revalidation. Stage numbers after this
+stage are unchanged.
 
 ### Stage 13 — Hardening and Windows x64 first release
 
@@ -1211,11 +1130,11 @@ The exact order may be revised. Each port must repeat the relevant decoder, relo
 - **Compile-time tests:** signature checks, invalid combinations, constness, architecture/register constraints, builder state constraints.
 - **Unit tests:** decoder, relocation, patch planning, register views, errors, memory-region calculations, ordering.
 - **Integration tests:** executable test functions, trampolines, hook activation, original calls, breakpoints.
-- **Stress tests:** multithreaded calls, concurrent lifecycle operations, repeated install/remove, same-address multihook, resource exhaustion.
-- **Fuzz tests:** decoder input, relocation planning, code-builder state validation, foreign patch classification.
+- **Stress tests:** multithreaded calls, concurrent lifecycle operations, repeated install/remove, resource exhaustion.
+- **Fuzz tests:** decoder input, relocation planning, code-builder state validation.
 - **Failure-injection tests:** allocator failures, protection failures, thread coordination failures, partial write/rollback paths.
 - **Sanitizer/static analysis:** use the tools available for the compiler/platform; document platform limitations rather than claiming universal sanitizer coverage.
-- **Benchmarks:** baseline versus each hook mode and chain depth.
+- **Benchmarks:** baseline versus each hook mode.
 
 ### 13.2 Required stress-test scenarios
 
@@ -1223,15 +1142,14 @@ At minimum:
 
 1. Many threads repeatedly call one hooked function while hooks are enabled/disabled.
 2. Several threads repeatedly call a function while hooks are added/removed from other threads.
-3. Multiple callbacks at one address with randomized attach/detach order.
-4. Callback self-disable while other threads enter the same hook.
-5. Recursive function calls through the hook chain.
+3. Callback self-disable while other threads enter the same hook.
+4. Recursive function calls through the hook.
 6. Repeated build/enable/disable/reset cycles.
 7. Resource exhaustion during trampoline allocation.
 8. Target bytes changed by an external actor between build and enable.
 9. Thread exits during coordination.
 10. Callback closure destruction while calls are in flight.
-11. Foreign patch detected during build and changed before enable.
+11. Pre-existing unexpected target patch rejected during build.
 12. Rollback failure injection.
 
 ### 13.3 Test determinism
@@ -1250,7 +1168,7 @@ Every benchmark report must state:
 - OS/build version.
 - Compiler and version.
 - Build mode and optimization settings.
-- Hook configuration and chain depth.
+- Hook configuration.
 - Measurement method and iteration count.
 - Baseline and variance/summary statistics.
 
@@ -1263,13 +1181,11 @@ The first Windows x64 milestone must provide at least:
 1. Basic function replacement.
 2. Capturing lambda replacement.
 3. Function hook using `HookContext` and original call.
-4. Two or more hooks on the same address with `call_next()`.
-5. `call_original()` bypass example.
-6. Safe build failure handling.
-7. Explicit Unsafe custom code example.
-8. Register-context inspection and modification example once that feature is implemented.
-9. Hook enable/disable/reset lifecycle example.
-10. Foreign-hook detection example once adapter support exists.
+4. `call_original()` bypass example.
+5. Safe build failure handling.
+6. Explicit Unsafe custom code example.
+7. Register-context inspection and modification example once that feature is implemented.
+8. Hook enable/disable/reset lifecycle example.
 
 Examples must not show an unsupported feature as if it were already available. Code examples in documentation must be compiled in CI whenever practical.
 
@@ -1301,16 +1217,14 @@ These are intentionally not silently resolved by this PRD:
 
 1. **Thread coordination strategy:** exact Windows x64 protocol and guarantees under concurrent thread creation.
 2. **Hotpatch semantics:** exact layouts and target classes supported by the first implementation.
-3. **Multihook ordering:** NewestFirst is proposed; verify and confirm before public API freeze.
-4. **Independent static copies:** whether to ship a shared coordinator ABI in v1 or explicitly limit cross-copy coordination.
+3. **Independent static copies:** document that cross-copy duplicate-hook coordination is not claimed.
 5. **Callback exception policy:** whether exceptions are forbidden across detour boundaries, caught and translated, or terminate/propagate under a documented restriction. The initial recommendation is that exceptions must not unwind through generated assembly/foreign ABI boundaries.
 6. **Move-only callable support:** decide whether `CreateFunctionHook` supports move-only closures in v1 and test lifetime semantics.
 7. **CodeBuilder safety:** define the minimum verifiable contract for Safe generated code; advanced arbitrary code should remain Unsafe until proven.
 8. **Register context coverage:** decide GPR, flags, SIMD, floating-point, and debug state coverage for each backend.
 9. **Breakpoint handler ownership:** define coexistence rules with application-installed exception handlers and other breakpoint libraries.
-10. **Foreign adapter support matrix:** determine exact library versions and integration capabilities. Detection must not be mistaken for chainability.
-11. **ARM32 code generation:** select and test a backend before Android ARM32 is scheduled.
-12. **License:** confirm the project license and compatibility of all selected dependencies before public release.
+10. **ARM32 code generation:** select and test a backend before Android ARM32 is scheduled.
+11. **License:** confirm the project license and compatibility of all selected dependencies before public release.
 
 Each decision must have an ADR or a recorded owner decision. Prototype evidence should include tests or measured behavior, not only an agent's opinion.
 
@@ -1327,11 +1241,10 @@ The first public Windows x64 release should not be declared complete until at le
 - Build prepares without activating.
 - Enable/disable/reset lifecycle is correct under documented concurrency assumptions.
 - Original trampoline calls work for tested prologues.
-- Same-runtime multihook supports multiple managers on one address.
-- `call_next()` and `call_original()` have distinct, tested semantics.
+- `call_original()` has tested single-hook semantics.
 - Self-disable does not deadlock or reclaim active state prematurely.
 - Patch transactions and failure/rollback paths are tested.
-- Unknown foreign hooks are rejected in Safe mode.
+- Pre-existing/unexpected target patches are rejected in Safe mode.
 - Unsafe mode is explicitly opt-in and still preserves internal integrity checks.
 - Stress tests cover concurrent calls, attach/detach, recursion, and reclamation.
 - Generated code, register hooks, breakpoints, and hotpatch are only advertised as supported after their own stages pass.
@@ -1367,10 +1280,11 @@ After Stage 0:
 
 ## 19. Technical references to verify during implementation
 
-These references inform dependency and interoperability research. OpenCode must pin and validate actual versions before adopting them.
+These references inform dependency and code-generation research. OpenCode must pin and validate actual versions before adopting them.
 
 - Zydis documentation: https://doc.zydis.re/ — x86/x86-64 decoder and code-generation documentation. Zydis is not the decoder for ARM targets.
 - AsmJit project: https://asmjit.com/ — current project documentation lists X86, X86_64, and AArch64 backends. Verify the pinned release and the APIs needed by VeilHook.
-- MinHook public header: https://github.com/TsudaKageyu/minhook/blob/master/include/MinHook.h — exposes hook creation and original trampoline output. Its implementation also rejects duplicate target entries in its own hook table; do not infer that a generic second hook can automatically join an existing MinHook hook.
-- PolyHook 2 documentation: https://stevemk14ebr.github.io/PolyHook_2_0/ — documents x86/x64 detours and INT3/HWBP mechanisms. Verify exact maintained version, ABI, and adapter feasibility before claiming compatibility.
+These references are for dependency/code-generation research only; no
+third-party hooking library (for example MinHook or PolyHook) is an
+interoperability target for VeilHook.
 

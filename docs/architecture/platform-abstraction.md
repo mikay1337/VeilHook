@@ -59,8 +59,8 @@ auto Capabilities() noexcept -> Capability;   // bitmask
   the same supported configuration (`InstructionRelocation` is still absent),
   and returns `Capability::None` on opt-in unsupported configurations.
 - Capability bits are grouped (memory 0–7, instructions 8–15, patching 16–23,
-  interception 24–31, 32–39 reserved, interoperability 40–41, 42–63 reserved) so
-  a new feature lands inside its group without renumbering.
+  interception 24–31, 32–63 reserved) so a new feature lands inside its group
+  without renumbering.
 - A caller must be able to trust the answer. Advertising a capability that is not
   implemented is a defect, not a shortcut.
 - `IsSupportedBuildConfiguration()` reports whether *this build* is a fully

@@ -10,7 +10,8 @@
 Hooks hold callables and trampolines. PRD §6.7 and §11.2 require that destruction
 must not cause use-after-free and that a destructor must not silently free a
 trampoline that may still be executing. Capturing lambdas (Stage 6) introduce
-owned callback state whose lifetime must survive in-flight dispatches.
+owned callback state whose lifetime must survive in-flight dispatches (single
+active hook per address; ADR-0012).
 
 ## Proposed decision
 
@@ -34,11 +35,11 @@ owned callback state whose lifetime must survive in-flight dispatches.
   without a per-call cost that is unacceptable in a hook.
 - The exact behaviour on callback exception: terminate, longjmp-free abort, or a
   documented recoverable subset.
-- Whether move-only callables are sufficient ergonomically for the multihook use
-  case.
+- Whether move-only callables are sufficient ergonomically for the single-hook
+  use case.
 
 ## Consequences if accepted
 
 This decision is what prevents the classic hooking-library bug: freeing a
 trampoline while a thread is still inside it. It is also the decision most likely
-to be revisited once Stage 6 stress tests produce real numbers.
+to be revisited once Stage 6 single-hook stress tests produce real numbers.

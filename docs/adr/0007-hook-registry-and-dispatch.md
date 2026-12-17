@@ -1,9 +1,14 @@
 # ADR 0007 — Hook registry and dispatch
 
-- Status: **Proposed**
+- Status: **Rejected**
 - Date: 2026-12-15
+- Last revised: 2026-12-18
 - Stage: 6
-- Owner approval: pending
+- Owner approval: rejected — multihook removed from product scope (2026-12-18)
+
+> Owner decision (2026-12-18): same-address multihook is out of scope. The
+> multihook decision below is preserved for history but was not adopted.
+> Single-hook ownership/dispatch is recorded in ADR-0012.
 
 ## Context
 

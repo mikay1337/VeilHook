@@ -114,16 +114,16 @@ candidate Stage 5+ hardening item.
 - **No time bound.** Threads are held for the duration of the transaction;
   there is no watchdog or timeout. A hung coordinator backend hangs the
   transaction. Bounded-wait enforcement is a Stage 5+ candidate.
-- **Publication is a sink, not a registry.** Stage 4 has no hook registry or
-  dispatcher; the sink is the seam. Publish-after-verify ordering is tested,
-  but nothing consumes the published state yet.
+- **Publication is a sink, not a registry.** Stage 4 has no hook registry;
+  the sink is the seam. Publish-after-verify ordering is tested, but nothing
+  consumes the published state yet.
 - **Hotpatch is rejected, never downgraded.** `PatchStrategy::HotPatch`
   fails with `PatchLayoutNotHotpatchable` (501) until a later stage proves
   the MSVC `/hotpatch` layout (ADR-0005 item 5).
 
 ## 4. What Stage 5 must add
 
-- The registry/dispatcher publication behind the sink, with in-flight
+- The single-hook registry publication behind the sink, with in-flight
   dispatch protection during `disable()` (ADR-0006 item 5).
 - A lifecycle decision for threads created during the window: second
   snapshot pass, or the documented acceptance above.

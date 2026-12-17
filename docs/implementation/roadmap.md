@@ -173,20 +173,20 @@ in the Stage 4 report (§7). Ready for Stage 5.
 
 ---
 
-## Stage 6 — Capturing lambda, HookContext, and VeilHook multihook
+## Stage 6 — Capturing lambda, HookContext, and single-hook callback lifetime
 
 - [ ] Capturing lambda ownership
-- [ ] `HookContext<Fn>`
-- [ ] `call_next()` / `call_original()`
+- [ ] `HookContext<Fn>` with `call_original()` (no `call_next()`; no chains)
 - [ ] `request_disable_self()`
-- [ ] Same-address dispatcher/registry
-- [ ] Deterministic chain ordering
+- [ ] One active hook per target address; a second hook in the same runtime
+      instance is refused with `HookAlreadyExists` (ADR-0012)
 
 **Acceptance criteria**
 
-- [ ] Same-address hooks never overwrite the dispatcher patch.
-- [ ] Ordering and continuation semantics are deterministic.
-- [ ] Multihook stress tests pass.
+- [ ] A same-address second hook is refused and never overwrites the existing patch.
+- [ ] Original-call and self-disable semantics are deterministic for the single hook.
+- [ ] In-flight callbacks retain valid callback and trampoline state.
+- [ ] Single-hook stress tests pass.
 
 ---
 
@@ -262,18 +262,14 @@ in the Stage 4 report (§7). Ready for Stage 5.
 
 ---
 
-## Stage 12 — Foreign hook detection and adapters
+## Stage 12 — Withdrawn (foreign-hook interoperability removed)
 
-- [ ] Foreign patch classification framework
-- [ ] MinHook adapter prototype
-- [ ] PolyHook adapter prototype
-- [ ] Capability levels and version matrix
-- [ ] User-supplied continuation path in Unsafe mode
-
-**Acceptance criteria**
-
-- [ ] Safe mode rejects unknown or non-chainable foreign hooks.
-- [ ] No adapter claims support without integration tests.
+Removed by owner decision on 2026-12-18 (ADR-0009 rejected). No foreign-hook
+detection framework, MinHook/PolyHook adapters, chaining, capability levels,
+version matrix, or Unsafe foreign continuation will be implemented. Generic
+rejection of pre-existing/unexpected target patches is part of Stage 5 build
+validation and Stage 4 transaction revalidation. Stage numbers after this
+stage are unchanged.
 
 ---
 

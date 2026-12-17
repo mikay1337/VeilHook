@@ -86,13 +86,6 @@ constexpr auto kCodeNames = std::to_array<CodeName>({
     {.code = ErrorCode::CallbackThrew, .name = "CallbackThrew"},
     {.code = ErrorCode::HookRecursionLimit, .name = "HookRecursionLimit"},
 
-    {.code = ErrorCode::ForeignHookDetected, .name = "ForeignHookDetected"},
-    {.code = ErrorCode::ForeignHookUnsupported,
-     .name = "ForeignHookUnsupported"},
-    {.code = ErrorCode::ForeignHookAmbiguous, .name = "ForeignHookAmbiguous"},
-    {.code = ErrorCode::AdapterVersionUnsupported,
-     .name = "AdapterVersionUnsupported"},
-
     {.code = ErrorCode::CodeValidationFailed, .name = "CodeValidationFailed"},
     {.code = ErrorCode::CodeMissingContinuation,
      .name = "CodeMissingContinuation"},
@@ -152,7 +145,6 @@ auto CategoryOf(ErrorCode code) noexcept -> ErrorCategory
     case 4: return ErrorCategory::Instruction;
     case 5: return ErrorCategory::Patch;
     case 6: return ErrorCategory::Lifecycle;
-    case 7: return ErrorCategory::Interop;
     case 8: return ErrorCategory::Codegen;
     case 9: return ErrorCategory::Breakpoint;
     default: return ErrorCategory::Internal;
@@ -180,7 +172,6 @@ auto Name(ErrorCategory category) noexcept -> std::string_view
     case ErrorCategory::Instruction: return "Instruction";
     case ErrorCategory::Patch: return "Patch";
     case ErrorCategory::Lifecycle: return "Lifecycle";
-    case ErrorCategory::Interop: return "Interop";
     case ErrorCategory::Codegen: return "Codegen";
     case ErrorCategory::Breakpoint: return "Breakpoint";
     case ErrorCategory::Internal: return "Internal";

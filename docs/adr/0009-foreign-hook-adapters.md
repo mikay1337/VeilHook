@@ -1,9 +1,17 @@
 # ADR 0009 — Foreign hook adapters
 
-- Status: **Proposed**
+- Status: **Rejected**
 - Date: 2026-12-15
-- Stage: 12
-- Owner approval: pending
+- Last revised: 2026-12-18
+- Stage: 12 (withdrawn)
+- Owner approval: rejected — foreign-hook interoperability removed from
+  product scope (2026-12-18)
+
+> Owner decision (2026-12-18): foreign-hook adapters, chaining, and named
+> library detection are out of scope. The proposed decision below is
+> preserved for history but was not adopted. Safe mode rejects a target that
+> already contains an unknown or unexpected third-party patch generically
+> during build validation; no adapter contract gives it a continuation.
 
 ## Context
 

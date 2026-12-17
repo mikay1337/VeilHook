@@ -16,7 +16,7 @@ source; this document records how it is applied in this repository.
 | Unit | Errors, platform model, memory math, decoder, relocation | one executable per file | 0, extended per stage |
 | Integration | Real functions, trampolines, activation, original calls | per-stage | 5+ |
 | Stress | Multithreaded dispatch, concurrent lifecycle, install/remove loops | per-stage | 4+ |
-| Fuzz | Decoder input, relocation planning, foreign patch classification | per-stage | 2+ |
+| Fuzz | Decoder input, relocation planning | per-stage | 2+ |
 | Failure injection | Allocator/protection/coordination failures, rollback | per-stage | 1+ |
 
 ## 2. One executable per translation unit

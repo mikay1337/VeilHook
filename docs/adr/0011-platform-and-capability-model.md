@@ -135,8 +135,7 @@ existing grouping and allocated bit positions in
 | 16–23 | Patching | 16 `InlineColdPatch`, 17 `InlineHotPatch`, 18 `ThreadCoordination` (19–23 unallocated) |
 | 24–31 | Interception kinds | 24 `FunctionHook`, 25 `MidHook`, 26 `RegisterContext`, 27 `SoftwareBreakpoint`, 28 `HardwareBreakpoint`, 29 `GeneratedCode` (30–31 unallocated) |
 | 32–39 | Reserved | none allocated |
-| 40–41 | Interoperability | 40 `ForeignHookDetection`, 41 `ForeignHookChaining` |
-| 42–63 | Reserved | none allocated |
+| 40–63 | Reserved | none allocated (owner-approved removal of 40–41, 2026-12-18; not reused) |
 
 Rules:
 
@@ -166,7 +165,7 @@ Rules:
 - Capability allocation policy: bit positions already assigned are preserved;
   they are not renumbered or reused without an explicit ADR update and
   documented reason. New capabilities are allocated inside their group's
-  unassigned range through an ADR update. Reserved ranges (32–39 and 42–63)
+  unassigned range through an ADR update. Reserved ranges (32–63)
   and unallocated bits within groups must not be used without an explicit ADR
   update; using an unassigned bit is an architectural review failure, not a
   silent new feature.

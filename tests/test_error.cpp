@@ -51,7 +51,6 @@ TEST_CASE("Error category follows the code group", "[error]")  // NOLINT
   CHECK(CategoryOf(ErrorCode::DecodeFailed) == ErrorCategory::Instruction);
   CHECK(CategoryOf(ErrorCode::PatchVerificationFailed) == ErrorCategory::Patch);
   CHECK(CategoryOf(ErrorCode::HookAlreadyExists) == ErrorCategory::Lifecycle);
-  CHECK(CategoryOf(ErrorCode::ForeignHookDetected) == ErrorCategory::Interop);
   CHECK(CategoryOf(ErrorCode::CodeValidationFailed) == ErrorCategory::Codegen);
   CHECK(CategoryOf(ErrorCode::BreakpointSlotExhausted) ==
         ErrorCategory::Breakpoint);
@@ -75,7 +74,6 @@ TEST_CASE("Error code groups are bounded by their hundred",
   CHECK(group(ErrorCode::TrampolineTooSmall) == 4);
   CHECK(group(ErrorCode::TargetStateIndeterminate) == 5);
   CHECK(group(ErrorCode::HookRecursionLimit) == 6);
-  CHECK(group(ErrorCode::AdapterVersionUnsupported) == 7);
   CHECK(group(ErrorCode::CodeInvalidTerminalFlow) == 8);
   CHECK(group(ErrorCode::BreakpointHandlerConflict) == 9);
   CHECK(group(ErrorCode::NotConfigured) == 10);
@@ -137,10 +135,6 @@ TEST_CASE("Every documented code has a name that is not a placeholder",
       ErrorCode::ReclamationDeferred,
       ErrorCode::CallbackThrew,
       ErrorCode::HookRecursionLimit,
-      ErrorCode::ForeignHookDetected,
-      ErrorCode::ForeignHookUnsupported,
-      ErrorCode::ForeignHookAmbiguous,
-      ErrorCode::AdapterVersionUnsupported,
       ErrorCode::CodeValidationFailed,
       ErrorCode::CodeMissingContinuation,
       ErrorCode::CodeInvalidTerminalFlow,

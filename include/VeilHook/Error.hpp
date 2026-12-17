@@ -91,11 +91,7 @@ enum class ErrorCode : std::uint16_t
   CallbackThrew = 607,
   HookRecursionLimit = 608,
 
-  // 700s: interoperability
-  ForeignHookDetected = 700,
-  ForeignHookUnsupported = 701,
-  ForeignHookAmbiguous = 702,
-  AdapterVersionUnsupported = 703,
+  // 700s: reserved (owner-approved removal, 2026-12-18; never reused)
 
   // 800s: code generation and validation
   CodeValidationFailed = 800,
@@ -118,16 +114,16 @@ enum class ErrorCode : std::uint16_t
 enum class ErrorCategory : std::uint8_t
 {
   Unknown = 0,
-  Usage,
-  Platform,
-  Memory,
-  Instruction,
-  Patch,
-  Lifecycle,
-  Interop,
-  Codegen,
-  Breakpoint,
-  Internal,
+  Usage = 1,
+  Platform = 2,
+  Memory = 3,
+  Instruction = 4,
+  Patch = 5,
+  Lifecycle = 6,
+  // 7: reserved (owner-approved removal, 2026-12-18)
+  Codegen = 8,
+  Breakpoint = 9,
+  Internal = 10,
 };
 
 VEILHOOK_NODISCARD VEILHOOK_API auto CategoryOf(ErrorCode code) noexcept

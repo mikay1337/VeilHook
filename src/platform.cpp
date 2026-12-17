@@ -14,7 +14,7 @@ namespace
 // thread coordination, so the five memory capabilities,
 // InstructionDecoding, InstructionRelocation, InlineColdPatch and
 // ThreadCoordination are advertised only on the supported configuration.
-// InlineHotPatch, interception and interoperability capabilities are still
+// InlineHotPatch and interception capabilities are still
 // absent (PRD §10.3: unsupported functionality returns capability errors
 // instead of placeholder code).
 //

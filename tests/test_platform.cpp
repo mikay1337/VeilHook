@@ -93,8 +93,8 @@ TEST_CASE(
   // PRD §10.3 and ADR-0011: only implemented features are advertised. Stage 4
   // implements the five memory bits, InstructionDecoding,
   // InstructionRelocation, InlineColdPatch (the patch transaction's coldpatch
-  // plan) and ThreadCoordination on the supported configuration; hotpatch,
-  // hooking and interoperability bits are still absent.
+  // plan) and ThreadCoordination on the supported configuration; hotpatch
+  // and hooking bits are still absent.
   constexpr auto kMemoryCapabilities =
       Capability::QueryMemory | Capability::ChangeProtection |
       Capability::ExecutableAllocation | Capability::NearAllocation |
@@ -104,8 +104,7 @@ TEST_CASE(
       Capability::InlineHotPatch | Capability::FunctionHook |
       Capability::MidHook | Capability::RegisterContext |
       Capability::SoftwareBreakpoint | Capability::HardwareBreakpoint |
-      Capability::GeneratedCode | Capability::ForeignHookDetection |
-      Capability::ForeignHookChaining;
+      Capability::GeneratedCode;
 
   CHECK((platform::Capabilities() & kUnimplementedCapabilities) ==
         Capability::None);

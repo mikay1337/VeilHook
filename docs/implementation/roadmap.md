@@ -101,9 +101,10 @@ Stage 2 has not been pushed. Ready for Stage 3.
 
 ## Stage 3 - x64 relocation and trampoline construction
 
-Status: `[~]` implementation complete locally, owner review and hosted CI
-pending (2026-12-17). All local preset, format, tidy and install checks pass;
-no patching or hooking work was started.
+Status: `[~]` implementation complete; hosted CI passed
+([run 50114425495](https://github.com/mikay1337/VeilHook/actions/runs/50114425495),
+2026-12-17); owner review pending. All local preset, format, tidy and install
+checks pass; no patching or hooking work was started.
 
 - [x] Relocate displaced instructions
 - [x] Rewrite relative branches and calls

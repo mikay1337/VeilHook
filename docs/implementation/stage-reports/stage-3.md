@@ -1,9 +1,11 @@
 # Stage 3 - x64 relocation and trampoline construction
 
-- Status: **implementation complete locally; owner review and hosted CI pending (2026-12-17)**
+- Status: **implementation complete; hosted CI passed (run 50114425495, 2026-12-17); owner review pending**
 - Date: 2026-12-17
 - Branch: `v2` (based on Stage 2 sign-off `1aa4ce9`)
-- Hosted CI: not yet run (Stage 3 not pushed to `origin/v2`)
+- Hosted CI: [run 50114425495](https://github.com/mikay1337/VeilHook/actions/runs/50114425495)
+  on `1838e35` — all 9 jobs passed (five preset build/test/install jobs,
+  clang-format, clang-tidy, x86-rejection, unsupported-configuration checks)
 - Scope: PRD §12 Stage 3 only. No patch transaction, thread coordination,
   patch activation, or hooking work was started.
 
@@ -142,14 +144,18 @@ All commands were run locally under `vcvars64.bat`:
 - `cmake --install out/build/<preset> --prefix out/install/<preset>` for all
   five presets: succeeded.
 
-Hosted CI has **not** run: Stage 3 is committed locally on `v2` only and has
-not been pushed. No hosted-CI claim is made.
+Hosted CI run
+[50114425495](https://github.com/mikay1337/VeilHook/actions/runs/50114425495)
+on commit `1838e35` completed successfully: all 9 jobs passed — the five
+preset build/test/install jobs (`msvc-x64-debug`, `msvc-x64-release`,
+`msvc-x64-shared`, `clang-cl-x64-debug`, `msvc-x64-asan`), `clang-format`,
+`clang-tidy`, the x86-rejection job, and the unsupported-configuration job.
 
 ---
 
 ## 6. Unresolved items
 
-- Owner review of Stage 3, then push and hosted CI (post-sign-off, as with
-  Stage 2).
+- Owner review and sign-off of Stage 3 (hosted CI already passed:
+  [run 50114425495](https://github.com/mikay1337/VeilHook/actions/runs/50114425495)).
 - Stage 4 (patch transaction and thread coordination) has not been started;
   trampolines produced here are never installed into a target patch.

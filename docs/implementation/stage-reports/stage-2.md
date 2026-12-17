@@ -1,8 +1,9 @@
 # Stage 2 - x64 instruction decoding and analysis
 
-- Status: **implementation complete locally; owner review and hosted CI pending**
+- Status: **complete and signed off by owner (2026-12-17)**
 - Date: 2026-12-17
-- Branch: `v2`
+- Branch: `v2` (Stage 2 implementation `43de046`, dependency policy `432af84`)
+- Hosted CI: not yet run (Stage 2 not pushed to `origin/v2`)
 - Scope: PRD §12 Stage 2 only. No relocation, trampoline construction, code
   emission, patching or hooking work was started.
 
@@ -32,8 +33,7 @@ From PRD §12
   unsupported instructions are explicit, never silently copied; curated corpus
   and fuzz tests pass.
 
-From ADR-0004 (`Proposed`; implementation contract followed, owner approval
-pending):
+From ADR-0004 (`Accepted` 2026-12-17; contract implemented in this stage):
 
 - `InstructionSet` identifies the ISA/execution mode; `InstructionDecoder` is
   the project-owned decoding abstraction; `DecoderBackend` a concrete
@@ -77,7 +77,7 @@ From ADR-0011 (`Accepted`):
 | Dependency source | validated repository-local `thirdparty/zydis` preferred; otherwise pinned FetchContent archives |
 | Zydis | 4.1.1 (`17da1d9896bd846cebd8cfa7eddbbdf8b48cb37e`; archive SHA-256 `7ed46154cb3e2d33f94424036903d6e00a9db187ec2d80b3f8f32731fdc15e50`), static target `Zydis` |
 | Zycore | 1.5.1 (`53f6d2730d29b7d6399154501bc65c1c89f0b0fd`; archive SHA-256 `20037edf4beb001eb825b99e959afb1949b7a94a1648180bc2995329275496f5`), static target `Zycore` |
-| Hosted CI | not yet run for Stage 2 |
+| Hosted CI | not yet run for Stage 2 (not pushed to `origin/v2`) |
 
 ---
 
@@ -118,7 +118,7 @@ From ADR-0011 (`Accepted`):
 | `README.md` | Stage 2 status line and repository-local/FetchContent dependency policy. |
 | `docs/implementation/roadmap.md` | Stage 0/1/2 checkboxes and dependency policy update; evidence link. |
 | `docs/PRD.md` | Dependency manager entry and Stage 0 scope updated to pinned CMake FetchContent/local sources. |
-| `docs/adr/0004-decoder-and-relocator.md` | Appended "Stage 2 implementation notes" only; status remains `Proposed`, owner approval pending. |
+| `docs/adr/0004-decoder-and-relocator.md` | Appended "Stage 2 implementation notes"; owner approved the ADR (`Accepted`, 2026-12-17). |
 
 ---
 
@@ -322,8 +322,9 @@ under the ASan preset with no sanitizer findings.
   `SYSTEM` so the filter reports only project code. Issues previously found and
   fixed during Stage 2: `modernize-use-nodiscard` on `Mode()` overrides and
   `modernize-use-designated-initializers` on the test case tables.
-- Not re-run in Stage 2: clang-tidy 22.1.8 (CI pin), toolset 14.44 validation,
-  and hosted CI. These remain to be run before sign-off.
+- Not run in the Stage 2 local verification: clang-tidy 22.1.8 (CI pin),
+  toolset 14.44 validation, and hosted CI. Hosted CI remains pending push;
+  the owner signed off on the local evidence (§9).
 
 ---
 
@@ -331,8 +332,8 @@ under the ASan preset with no sanitizer findings.
 
 | Id | Item | Status | Impact | Mitigation / next step |
 |---|---|---|---|---|
-| S1 | ADR-0004 is `Proposed`; owner approval pending. | Open | Stage 2 implemented against a proposed contract. | Owner review; ADR-0004 notes appended (§8), status unchanged. |
-| S2 | Hosted CI has not run for Stage 2. | Open | Local green does not yet match hosted `windows-2022`. | Push Stage 2 and run the workflow; the hosted build checks out without submodules, exercising the pinned SHA-256 FetchContent path. |
+| S1 | ADR-0004 was `Proposed` / owner approval pending. | **Resolved** (2026-12-17) | Stage 2 implementation predated formal ADR acceptance. | Owner approved ADR-0004 (`Accepted`, owner approval 2026-12-17); see §9. |
+| S2 | Hosted CI has not run for Stage 2. | Open (post-sign-off) | Hosted `windows-2022` has not yet exercised the pinned SHA-256 FetchContent path. | Push Stage 2 and run the workflow; local checks cover presets, fallback fetch and install/consumer paths. |
 | S3 | Installed static package distribution surface. | Resolved locally (CI pending) | Zydis and Zycore are static targets; the installed package includes their archives/configs in the same prefix, so no runtime DLL is needed. | External static and shared consumers build and run from the install prefix; hosted CI still to confirm. |
 | S4 | Unsupported-instruction subset is a Stage 2 baseline, not the final relocation rule set. | Open (Stage 3) | Stage 3 may reclassify some forms as relocatable or reject additional patterns. | Stage 3 owns the exact relocation rule set (ADR-0004 §G). |
 | S5 | `InstructionSet` values are internal and not yet allocated publicly (ADR-0004 §G, ADR-0011 §1). | Open | Public enumeration may change when a second backend appears. | Keep internal until another instruction set or public API requires it. |
@@ -352,7 +353,7 @@ under the ASan preset with no sanitizer findings.
 - No `Zydis/Zydis.h` include outside `src/platform/windows/x64/ZydisDecoder.cpp`.
 - No ARM64/x86/ARM32 decoder is claimed; requesting those instruction sets fails
   explicitly.
-- Stage 2 was not pushed to `origin/v2`; hosted CI is pending owner review.
+- Stage 2 has not been pushed to `origin/v2`; hosted CI has not run.
 
 ---
 
@@ -362,14 +363,32 @@ Stage 2 satisfies the PRD section 12 checklist and acceptance criteria locally
 across all five presets (debug, release, shared, clang-cl, ASan) with format
 and tidy clean, dependency policy checks passing (local source, FetchContent
 fallback, invalid-source diagnostics), static and shared install plus external
-consumers green, and the fuzz harness passing under ASan. Toolset-14.44
-validation, clang-tidy 22.1.8 and hosted CI remain to be confirmed before
-owner sign-off. Stage 3 (x64 relocation and trampoline construction) should
-not begin until the owner reviews this report and accepts ADR-0004 or records
-an exception.
+consumers green, and the fuzz harness passing under ASan. ADR-0004 is approved
+and the stage is signed off (§9); Stage 3 may begin. Toolset-14.44 validation,
+clang-tidy 22.1.8 and hosted CI remain to be run (hosted CI requires pushing
+Stage 2).
 
 ---
 
-## 9. Owner review and Stage 2 sign-off
+## 9. Owner review and Stage 2 sign-off (2026-12-17)
 
-Pending.
+Owner review completed on 2026-12-17:
+
+1. **ADR approval:** `docs/adr/0004-decoder-and-relocator.md` is **`Accepted`**
+   with `Owner approval: approved (2026-12-17)`. The "Stage 2 implementation
+   notes" section records how the decoder contract was implemented in code and
+   tests.
+2. **Local verification:** the owner reviewed the Stage 2 report and accepted
+   the local evidence: all five presets configure/build/test green, format and
+   clang-tidy clean, dependency resolution checks (local source, FetchContent
+   fallback, invalid local source diagnostics), and static and shared install
+   plus external consumer runs.
+3. **Hosted CI:** not yet run for Stage 2; the Stage 2 commits have not been
+   pushed to `origin/v2`. Hosted CI remains a post-sign-off verification item
+   (§6 S2).
+4. **Branch state:** local `v2` contains the Stage 2 implementation
+   (`43de046`), dependency policy (`432af84`), and this owner sign-off
+   documentation commit; local and remote differ until pushed.
+5. **Stage 2 signed off:** the owner signed off Stage 2 on 2026-12-17. Stage 3
+   (x64 relocation and trampoline construction) is cleared to begin; it has not
+   been started.

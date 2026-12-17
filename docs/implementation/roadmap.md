@@ -75,9 +75,11 @@ criteria verified locally and on hosted CI (run `49970846478`, `v2` @ `ae8e938`,
 
 ## Stage 2 — x64 instruction decoding and analysis
 
-Status: `[~]` implementation complete locally, owner review and hosted CI
-pending (2026-12-17). All local preset, format, tidy, install and ASan checks
-pass; ADR-0004 is still `Proposed`.
+Status: `[x]` complete and signed off by owner (2026-12-17); all acceptance
+criteria verified locally across all five presets with format, tidy,
+dependency-policy, install and consumer checks green. ADR-0004 is `Accepted`
+(`Owner approval: approved (2026-12-17)`). Hosted CI has not run because
+Stage 2 has not been pushed. Ready for Stage 3.
 
 - [x] Zydis adapter behind an architecture-independent decoder interface
 - [x] Instruction length, operand metadata, branch classification

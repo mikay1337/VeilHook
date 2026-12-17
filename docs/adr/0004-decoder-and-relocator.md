@@ -1,10 +1,10 @@
 # ADR 0004 — Decoder and relocator
 
-- Status: **Proposed**
+- Status: **Accepted**
 - Date: 2026-12-15
 - Last revised: 2026-12-17
 - Stage: 2–3
-- Owner approval: pending
+- Owner approval: approved (2026-12-17)
 
 ## Context
 
@@ -258,10 +258,10 @@ relocator, and `MemoryOperations`; thread coordination stays outside
 
 ## Stage 2 implementation notes (2026-12-17)
 
-Appended during Stage 2 implementation; status remains `Proposed` and owner
-approval remains pending. These notes record how the Stage 2 implementation
-resolved or bounded the open questions above; Stage 3 relocation work is not
-started.
+The owner approved this ADR on 2026-12-17 after Stage 2 implemented the
+contract below in code and tests. These notes record how the Stage 2
+implementation resolved or bounded the open questions above; Stage 3 relocation
+work is not started.
 
 1. **Source placement.** The project-owned interface and vocabulary live
    internally in `src/instruction/decoder/InstructionDecoder.hpp` (not

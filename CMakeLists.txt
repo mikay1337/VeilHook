@@ -99,6 +99,7 @@ endif()
 #==============================================================================
 set(VEILHOOK_SOURCES
     src/error.cpp
+    src/hook/HookRegistry.cpp
     src/instruction/decoder/PlatformDecoder.cpp
     src/instruction/relocation/CodeValidation.cpp
     src/instruction/relocation/PlatformRelocation.cpp
@@ -131,6 +132,7 @@ set(VEILHOOK_PUBLIC_HEADERS
     include/VeilHook/VeilHook.hpp
     include/VeilHook/Error.hpp
     include/VeilHook/Export.hpp
+    include/VeilHook/Hook.hpp
     include/VeilHook/Platform.hpp
     include/VeilHook/Version.hpp
 )

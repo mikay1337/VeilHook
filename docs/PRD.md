@@ -14,6 +14,13 @@ were removed from product scope. VeilHook supports a single active hook per
 target address per runtime instance. `HookContext` retains only
 `call_original()` and `request_disable_self()`. There is no `call_next()`.
 
+Revision note (owner API decision, 2026-12-18): Stage 5 uses a MinHook-style
+raw-address `HookId` (`std::uintptr_t`) and free lifecycle functions rather than
+a move-only hook handle: `EnableHook`, `DisableHook`, `RemoveHook`,
+`EnableAll`, `DisableAll`, and `GetOriginal<Fn>`. Hooks are recorded in one
+documented hook table per loaded VeilHook runtime instance; batch operations
+are scoped to that table. There is no process-wide or cross-module guarantee.
+
 ---
 
 ## 1. Executive summary
@@ -62,7 +69,7 @@ The internal architecture must keep decoding, relocation, code generation, memor
 2. **Build is not activation.** `.build()` prepares and validates a hook. It does not silently patch executable code or enable the hook.
 3. **Strong typing first.** Function targets should be signature-checked at compile time whenever the source type provides enough information.
 4. **No false portability.** Architecture-specific behavior must be represented by architecture-specific backends and capabilities.
-5. **One address, one VeilHook hook.** A second VeilHook hook on the same address in the same runtime instance is refused with `HookAlreadyExists`; there is no multihook chain or dispatcher sharing.
+5. **One address, one VeilHook hook.** A second VeilHook hook on the same address in the same runtime instance is refused at build with `HookAlreadyExists`; ownership is reserved from build through completed removal. There is no multihook chain or dispatcher sharing.
 7. **Test each feature before adding the next.** Every stage must pass its acceptance criteria before implementation proceeds to the next stage.
 8. **No silent downgrade.** If a requested safe strategy cannot be satisfied, return a structured error rather than silently switching to an unsafe strategy.
 
@@ -308,6 +315,8 @@ The API must not use a blocking `disable()` call from inside a callback if it ca
 
 There is no callback chain and no `call_next()`. One active VeilHook hook per target address is supported; a second hook on the same address in the same runtime instance is rejected with `HookAlreadyExists`.
 
+Stage 5 exposes the basic original trampoline call as `GetOriginal<Fn>(id)`, returning a non-owning typed trampoline view. It follows the same trampoline-entry contract; `HookContext<Fn>::call_original()` is the callback-bound form introduced in Stage 6.
+
 ### 6.5 Generated code target
 
 Proposed API:
@@ -377,47 +386,62 @@ Requirements:
 
 A generic `CpuContextView` / `CpuContext` may be offered in addition to typed `RegRax`-style views. The internal implementation must be based on a canonical architecture-specific context structure, not a collection of unrelated wrapper objects.
 
-### 6.7 Hook handle and lifecycle
+### 6.7 Hook identity and lifecycle
 
-`.build()` returns an expected-like result containing a move-only hook handle or a structured error.
+`.build()` returns `Result<HookId>` (`std::expected<HookId, Error>`), carrying either a `HookId` or a structured error. A `HookId` is the target address as a plain integer (`std::uintptr_t`); `0` is invalid. It identifies the hook registration in the current runtime instance and carries no generation tag. On Windows x64, converting a function pointer to this address type is a documented platform convention; callers must not assume that conversion is portable beyond the documented ABI contract.
 
 Proposed usage:
 
 ```cpp
+using AddFn = int (*)(int, int);
+
+int Add(int x, int y) { return x + y; }
+
 auto result = HookBuilder{}
-    .source(SomeFnToHook)
+    .source(Add)
     .patch_with_cold()
     .jump_with_inline()
-    .target(CreateFunctionHook(Fn))
+    .target(CreateFunctionHook(
+        [](int x, int y) -> int { return x * y; }))
     .build();
 
 if (!result)
     return handle_error(result.error());
 
-auto hook = std::move(*result);
+const HookId id = *result;
 
-if (auto status = hook.enable(); !status)
+if (auto status = EnableHook(id); !status)
     return handle_error(status.error());
+
+auto original = GetOriginal<AddFn>(id);
+const int value = original(10, 20);
 ```
 
-Required lifecycle API:
+Required lifecycle and batch API:
 
 ```cpp
-hook.enable();
-hook.disable();
-hook.reset();
-hook.is_enabled();
-hook.is_valid();
+using HookId = std::uintptr_t;
+
+EnableHook(HookId);       // Result<void>
+DisableHook(HookId);      // Result<void>
+RemoveHook(HookId);       // Result<void>
+EnableAll();              // Result<void>
+DisableAll();             // Result<void>
+GetOriginal<Fn>(HookId);  // non-owning typed trampoline view
 ```
 
 Lifecycle semantics:
 
-- `build()`: validate and prepare resources; do not modify target execution flow.
-- `enable()`: perform the patch/activation transaction.
-- `disable()`: stop new dispatches and restore/disable the interception according to the backend contract. It must not free resources still reachable by in-flight threads.
-- `reset()`: request full removal and eventual resource reclamation. It may fail or defer reclamation if safe reclamation cannot be established.
-- Handle ownership is move-only unless a shared ownership wrapper is explicitly introduced.
-- Destruction must not cause use-after-free. If immediate safe removal is not possible, the implementation must use a documented deferred cleanup/control-block strategy or require explicit close/reset and report failure through diagnostics. A destructor must not silently free a trampoline that may still be executing.
+- `build()`: validate and prepare resources and atomically register a disabled hook entry under `HookId` in the current runtime instance's hook table; do not modify target execution flow. A second build for the same target address in the same runtime instance fails with `HookAlreadyExists`, even while the existing hook is prepared or disabled. Build-time registration is an ownership reservation, not published active dispatch state.
+- `EnableHook(id)`: run the patch/activation transaction and publish active dispatch state only after verification. On a verified rollback the pending reservation is released; on an indeterminate outcome ownership is retained/quarantined and must not be silently released. Use structured errors for unknown, removed, invalid, or already-enabled IDs.
+- `DisableHook(id)`: stop new dispatches and restore/disable the interception according to the backend contract. It retains target ownership and resources that may be needed for re-enablement, and must not free resources still reachable by in-flight threads.
+- `RemoveHook(id)`: request full removal and resource reclamation. Ownership is released only when the reclamation contract in ADR-0008 is satisfied. It may fail or report `ReclamationDeferred`; while reclamation is deferred the ID remains owned and must not be reused. There is no `RemoveAll` in this API.
+- `EnableAll()` / `DisableAll()`: operate on registered hooks in the current runtime instance's hook table in deterministic order. Each hook's transaction is independent; operations are not atomic. They attempt all hooks, keep prior successful changes applied, return the first structured error, and stop immediately if an outcome is indeterminate (`RollbackFailed` / `TargetStateIndeterminate`). `DisableAll()` does not release ownership or reclaim resources.
+- `GetOriginal<Fn>(id)`: return a non-owning typed view of the trampoline entry for the registered hook, invoking the relocated original instructions and mandatory continuation. It is valid only while the hook remains registered and does not extend lifetime. The caller supplies the signature/ABI contract. Exact invalid-ID error handling and whether the view is callable while prepared or disabled remain open.
+- There is no RAII hook handle or hook destructor. Scope exit does not remove a hook; callers must call `RemoveHook(id)` for prepared, enabled, or disabled hooks they created, including before unloading code that contains a hooked target.
+- Lifecycle functions never silently release resources that may still be executing. Deferred reclamation is reported through `Result`, not hidden.
+- `HookId` has no generation tag. After `RemoveHook(id)` completes and the same address is hooked again, an old ID value refers to the new hook. Callers must not reuse stale IDs; stale-ID/ABA behavior is a documented caller responsibility.
+- Concurrent lifecycle calls for the same hook are serialized by the runtime instance's hook table; only one build/enable transaction may own a target address.
 
 ### 6.8 Breakpoint builder API
 
@@ -551,12 +575,14 @@ No trampoline, relay, callback closure, hook record, or generated code may be fr
 
 ## 8. Single-hook dispatch requirements
 
-### 8.1 One active hook per address
+### 8.1 One registered hook owner per address
 
-VeilHook supports a single active hook per target address per runtime
-instance. The first hook to own an address installs the patch; a second
-VeilHook hook at the same address in the same runtime instance is refused with
-`HookAlreadyExists` and must not overwrite the existing patch.
+VeilHook supports a single registered hook owner per target address per runtime
+instance. The first hook to reserve an address owns it from `build()` through
+completed removal; a second build at the same address in the same runtime
+instance is refused with `HookAlreadyExists` even if the first hook is only
+prepared or disabled. The owner installs the patch on enable; a second hook
+must never overwrite the existing patch.
 
 Required cases:
 
@@ -564,16 +590,24 @@ Required cases:
 - Re-entrant calls into the same hooked function.
 - A callback calling `call_original()`.
 - One callback requesting self-disable.
-- A hook being disabled/reset while other threads are calling it.
+- A hook being disabled or removed while other threads are calling it.
 
 There is no callback chain, no `call_next()`, no ordering/priority model, and
 no multiple-manager sharing claim.
 
-### 8.2 Library copies
+### 8.2 Runtime-instance hook table and library copies
 
-Independent static copies of VeilHook in one process cannot coordinate hook
-ownership. Safe mode must document that limitation and must not claim
-cross-copy duplicate detection it cannot perform.
+VeilHook maintains one documented hook table per loaded VeilHook runtime
+instance (one per loaded library instance/module). `EnableAll()` and
+`DisableAll()` operate only on hooks registered in that table.
+
+Independent static copies of VeilHook in one process are separate runtime
+instances and cannot coordinate hook ownership. Separate loaded modules also do
+not share a table unless they use the same loaded library instance. Safe mode
+must document these limitations and must not claim process-wide or cross-copy
+duplicate detection, ownership coordination, or batch coverage it cannot
+perform. Byte revalidation can detect some conflicting target modifications,
+but it is not a substitute for shared ownership coordination.
 
 ### 8.3 Dispatch performance
 
@@ -615,7 +649,7 @@ The implementation should use a layered architecture with narrow interfaces. Thi
 include/VeilHook/
   VeilHook.hpp
   HookBuilder.hpp
-  HookHandle.hpp
+  Hook.hpp
   HookContext.hpp
   HookError.hpp
   FunctionHook.hpp
@@ -742,7 +776,7 @@ For each stage:
 - swallow errors or replace them with `bool` where callers need actionable diagnostics.
 - catch and ignore callback exceptions without a documented policy.
 - free executable memory while in-flight execution may still reference it.
-- use a global singleton without documenting cross-module/static-copy limitations.
+- use undisclosed process-global state or claim process-wide/cross-module hook ownership or batch coverage beyond the documented runtime-instance hook table (PRD §8.2).
 - infer a trampoline from bytes and label it safe without evidence.
 - implement architecture-specific instructions in generic core code.
 - add large dependencies without documenting why they are required.
@@ -920,24 +954,31 @@ The sequence below is mandatory as a default. The owner may approve reordering a
 - Typed function source.
 - `CreateFunctionHook` with function pointer and non-capturing callable.
 - Coldpatch + inline jump only initially.
-- Build prepares a disabled hook.
-- Enable/disable/reset lifecycle.
-- Basic original trampoline call.
+- `HookId` (`std::uintptr_t`) and documented runtime-instance hook table.
+- Build prepares a disabled hook entry and returns `Result<HookId>` without activation; same-address duplicates fail with `HookAlreadyExists`.
+- `EnableHook`/`DisableHook`/`RemoveHook` lifecycle and deterministic `EnableAll`/`DisableAll` batch operations.
+- `GetOriginal<Fn>(id)` typed trampoline view and basic original trampoline call.
 
 **Tests**
 - Return values and parameter forwarding.
 - Multiple signatures supported by prototype.
 - Error paths for invalid source and unsupported prologue.
-- Repeated enable/disable.
+- Repeated enable/disable/remove cycles.
 - In-flight call while disabling.
 - Concurrent callers.
 - Callback re-entrancy.
 - Lifetime and reclamation stress tests.
+- Duplicate same-address build rejection with `HookAlreadyExists`, including prepared and disabled owners retaining reservation.
+- `EnableAll`/`DisableAll` deterministic order, prior successful changes preserved, first-error return, and immediate stop on indeterminate outcome.
+- Stale `HookId` and remove/rebuild ABA behavior documented and tested.
+- `GetOriginal<Fn>(id)` invokes the trampoline entry (relocated instructions plus continuation).
 
 **Acceptance criteria**
 - One Safe inline function hook works on Windows x64 for the explicitly supported ABI/instruction subset.
 - No hook activation occurs during build.
-- Handle lifecycle does not release resources still in use.
+- A same-address second build in the same runtime instance is refused with `HookAlreadyExists` and never overwrites the existing owner.
+- HookId lifecycle, batch semantics, and removal/reclamation do not release resources still in use.
+- Stale-ID/ABA behavior and runtime-instance hook-table scope are documented.
 - Unsupported cases fail safely.
 
 ### Stage 6 — Capturing lambda, HookContext, and single-hook callback lifetime
@@ -946,9 +987,7 @@ The sequence below is mandatory as a default. The owner may approve reordering a
 - Capturing lambda ownership.
 - `HookContext<Fn>` with `call_original()` (no `call_next()`; no chains).
 - `request_disable_self()`.
-- Single active hook per target address: a second VeilHook hook at the same
-  address in the same runtime instance is refused with `HookAlreadyExists`
-  (ADR-0012).
+- In-flight callback and trampoline lifetime across callback-bound and self-disable paths.
 
 **Tests**
 - Captured state lifetime after builder scope ends.
@@ -957,11 +996,11 @@ The sequence below is mandatory as a default. The owner may approve reordering a
 - Enable/disable during concurrent calls.
 - Self-disable during callback.
 - Recursive calls.
-- Duplicate same-address hook rejection with `HookAlreadyExists`.
+- Duplicate same-address rejection during concurrent callback/lifecycle stress.
 - High-contention stress test with randomized enable/disable/call operations.
 
 **Acceptance criteria**
-- A same-address second hook is refused and never overwrites the existing patch.
+- Duplicate same-address rejection holds under concurrent callback/lifecycle stress and never overwrites the existing patch.
 - Original-call and self-disable semantics are deterministic for the single hook.
 - In-flight callbacks retain valid callback and trampoline state.
 - All single-hook stress tests pass under available race/sanitizer tooling.
@@ -1144,7 +1183,7 @@ At minimum:
 2. Several threads repeatedly call a function while hooks are added/removed from other threads.
 3. Callback self-disable while other threads enter the same hook.
 4. Recursive function calls through the hook.
-6. Repeated build/enable/disable/reset cycles.
+6. Repeated build/enable/disable/remove cycles.
 7. Resource exhaustion during trampoline allocation.
 8. Target bytes changed by an external actor between build and enable.
 9. Thread exits during coordination.
@@ -1185,7 +1224,7 @@ The first Windows x64 milestone must provide at least:
 5. Safe build failure handling.
 6. Explicit Unsafe custom code example.
 7. Register-context inspection and modification example once that feature is implemented.
-8. Hook enable/disable/reset lifecycle example.
+8. Hook enable/disable/remove lifecycle and batch example.
 
 Examples must not show an unsupported feature as if it were already available. Code examples in documentation must be compiled in CI whenever practical.
 
@@ -1217,7 +1256,7 @@ These are intentionally not silently resolved by this PRD:
 
 1. **Thread coordination strategy:** exact Windows x64 protocol and guarantees under concurrent thread creation.
 2. **Hotpatch semantics:** exact layouts and target classes supported by the first implementation.
-3. **Independent static copies:** document that cross-copy duplicate-hook coordination is not claimed.
+3. **Runtime-instance hook table and independent static copies:** internal representation and synchronization of the per-runtime hook table, and documentation that cross-copy duplicate-hook and batch coordination are not claimed.
 5. **Callback exception policy:** whether exceptions are forbidden across detour boundaries, caught and translated, or terminate/propagate under a documented restriction. The initial recommendation is that exceptions must not unwind through generated assembly/foreign ABI boundaries.
 6. **Move-only callable support:** decide whether `CreateFunctionHook` supports move-only closures in v1 and test lifetime semantics.
 7. **CodeBuilder safety:** define the minimum verifiable contract for Safe generated code; advanced arbitrary code should remain Unsafe until proven.
@@ -1225,6 +1264,7 @@ These are intentionally not silently resolved by this PRD:
 9. **Breakpoint handler ownership:** define coexistence rules with application-installed exception handlers and other breakpoint libraries.
 10. **ARM32 code generation:** select and test a backend before Android ARM32 is scheduled.
 11. **License:** confirm the project license and compatibility of all selected dependencies before public release.
+12. **Stage 5 HookId API edge semantics:** exact `ErrorCode` mapping and result shape for invalid, removed, or stale IDs; whether `GetOriginal<Fn>` returns a checked result; treatment of hooks already in the requested state during `EnableAll`/`DisableAll`; how batch callers identify the failing `HookId` in the existing `Error` shape; callable states for a typed trampoline view; and completion/retry reporting for deferred reclamation. `HookId` has no generation tag; stale-ID/ABA behavior is caller responsibility.
 
 Each decision must have an ADR or a recorded owner decision. Prototype evidence should include tests or measured behavior, not only an agent's opinion.
 
@@ -1239,7 +1279,8 @@ The first public Windows x64 release should not be declared complete until at le
 - Capturing lambda lifetime is correct.
 - Typed signature mismatch is rejected at compile time for typed sources.
 - Build prepares without activating.
-- Enable/disable/reset lifecycle is correct under documented concurrency assumptions.
+- Enable/disable/remove lifecycle, deterministic batch operations, and runtime-instance hook-table scope are correct under documented concurrency assumptions.
+- `HookId` stale/removed/ABA behavior is documented and tested.
 - Original trampoline calls work for tested prologues.
 - `call_original()` has tested single-hook semantics.
 - Self-disable does not deadlock or reclaim active state prematurely.

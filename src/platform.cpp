@@ -14,9 +14,9 @@ namespace
 // thread coordination, so the five memory capabilities,
 // InstructionDecoding, InstructionRelocation, InlineColdPatch and
 // ThreadCoordination are advertised only on the supported configuration.
-// InlineHotPatch and interception capabilities are still
-// absent (PRD §10.3: unsupported functionality returns capability errors
-// instead of placeholder code).
+// Stage 5 adds the Safe coldpatch function hook (FunctionHook); InlineHotPatch
+// and the other interception kinds are still absent (PRD §10.3: unsupported
+// functionality returns capability errors instead of placeholder code).
 //
 // `static` rather than an anonymous namespace: it restricts linkage with fewer
 // lines and without changing name lookup.
@@ -28,7 +28,7 @@ namespace
            Capability::ExecutableAllocation | Capability::NearAllocation |
            Capability::FlushInstructionCache | Capability::InstructionDecoding |
            Capability::InstructionRelocation | Capability::InlineColdPatch |
-           Capability::ThreadCoordination;
+           Capability::ThreadCoordination | Capability::FunctionHook;
   }
   else
   {

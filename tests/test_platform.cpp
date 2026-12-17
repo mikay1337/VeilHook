@@ -93,18 +93,18 @@ TEST_CASE(
   // PRD §10.3 and ADR-0011: only implemented features are advertised. Stage 4
   // implements the five memory bits, InstructionDecoding,
   // InstructionRelocation, InlineColdPatch (the patch transaction's coldpatch
-  // plan) and ThreadCoordination on the supported configuration; hotpatch
-  // and hooking bits are still absent.
+  // plan) and ThreadCoordination on the supported configuration. Stage 5 adds
+  // the Safe coldpatch FunctionHook; hotpatch and the other interception
+  // bits are still absent.
   constexpr auto kMemoryCapabilities =
       Capability::QueryMemory | Capability::ChangeProtection |
       Capability::ExecutableAllocation | Capability::NearAllocation |
       Capability::FlushInstructionCache;
 
   constexpr auto kUnimplementedCapabilities =
-      Capability::InlineHotPatch | Capability::FunctionHook |
-      Capability::MidHook | Capability::RegisterContext |
-      Capability::SoftwareBreakpoint | Capability::HardwareBreakpoint |
-      Capability::GeneratedCode;
+      Capability::InlineHotPatch | Capability::MidHook |
+      Capability::RegisterContext | Capability::SoftwareBreakpoint |
+      Capability::HardwareBreakpoint | Capability::GeneratedCode;
 
   CHECK((platform::Capabilities() & kUnimplementedCapabilities) ==
         Capability::None);
@@ -122,6 +122,7 @@ TEST_CASE(
     CHECK(HasCapability(Capability::InstructionRelocation));
     CHECK(HasCapability(Capability::InlineColdPatch));
     CHECK(HasCapability(Capability::ThreadCoordination));
+    CHECK(HasCapability(Capability::FunctionHook));
   }
   else
   {
@@ -131,9 +132,8 @@ TEST_CASE(
     CHECK_FALSE(HasCapability(Capability::InstructionRelocation));
     CHECK_FALSE(HasCapability(Capability::InlineColdPatch));
     CHECK_FALSE(HasCapability(Capability::ThreadCoordination));
+    CHECK_FALSE(HasCapability(Capability::FunctionHook));
   }
-
-  CHECK_FALSE(HasCapability(Capability::FunctionHook));
   CHECK_FALSE(HasCapability(Capability::InlineHotPatch));
   CHECK_FALSE(HasCapability(Capability::GeneratedCode));
   CHECK_FALSE(HasCapability(Capability::SoftwareBreakpoint));

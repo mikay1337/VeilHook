@@ -74,22 +74,30 @@ while a required precondition is known to be false". Specifically:
 The rule that overrides convenience: **no executable memory is freed while
 another thread may still be executing in it** (PRD §6.7, §11.2).
 
-- `disable()` stops new dispatches. It must not free resources that in-flight
-  threads may still reach.
-- `reset()` may defer reclamation. Deferred is a normal, reported outcome
-  (`ReclamationDeferred`), not an error to be hidden.
-- Destruction must not release a trampoline that may still be executing. Where
-  immediate reclamation cannot be proven safe, the documented strategy is
-  deferred cleanup through a control block, and the handle reports that instead
-  of pretending.
+- `DisableHook` and `DisableAll` stop new dispatches. They retain ownership and
+  must not free resources that in-flight threads may still reach.
+- `RemoveHook` may defer reclamation. Deferred is a normal, reported outcome
+  (`ReclamationDeferred`), not an error to be hidden. Ownership and the hook
+  entry remain until the ADR-0008 reclamation contract is satisfied.
+- There is no hook-handle destructor to fall back on. Callers must explicitly
+  call `RemoveHook` for prepared, enabled, or disabled hooks, including before
+  unloading code containing a hooked target; scope exit does not reclaim.
+- `GetOriginal<Fn>(id)` and `HookContext<Fn>` are non-owning views. They do not
+  keep trampoline, callback, or hook-record state alive and must not be used
+  after removal/reclamation (or after the callback returns for `HookContext`).
 
 ## 5. Concurrency
 
-- Building a hook is single-threaded per handle.
+- Building a hook is serialized by the runtime-instance hook table; a second
+  build at the same target address in the same runtime instance fails with
+  `HookAlreadyExists` (ADR-0012).
 - Activating a hook coordinates relevant threads; the exact strategy is a
   Stage 4 decision with test evidence (ADR 0006, Proposed).
 - The single-hook ownership registry must be safe for concurrent dispatch once
   published, using state published consistently after the patch is verified.
+- `EnableAll` and `DisableAll` iterate the runtime-instance hook table in
+  deterministic order. They are not atomic batch transactions and stop on an
+  indeterminate outcome (PRD §6.7).
 - Recursion through a hook is bounded and observable (`HookRecursionLimit`), not
   an unbounded stack overflow.
 

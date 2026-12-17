@@ -53,7 +53,7 @@ Dependencies point strictly downward. A layer may not include a layer above it.
 ```
 VeilHook.hpp            umbrella: curated public headers only
         │
-   public API           (Stage 5+) HookBuilder, HookHandle, HookContext, ...
+   public API           (Stage 5+) HookBuilder, HookId/lifecycle, HookContext, ...
         │
    engine               (Stage 4+) patch transaction, single-hook registry
         │

@@ -8,11 +8,13 @@
 // headers must never become accidental API (PRD §10.1).
 //
 // Stage 0 exposes the engineering foundation only: error model, platform
-// capability model, and versioning. Hooking APIs appear in later stages.
+// capability model, and versioning. Stage 5 adds the first public hooking
+// surface (Hook.hpp: HookBuilder, HookId lifecycle, GetOriginal).
 //==============================================================================
 
 #include "VeilHook/Error.hpp"
 #include "VeilHook/Export.hpp"
+#include "VeilHook/Hook.hpp"
 #include "VeilHook/Platform.hpp"
 #include "VeilHook/Version.hpp"
 

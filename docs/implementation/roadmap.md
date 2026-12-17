@@ -157,19 +157,38 @@ in the Stage 4 report (§7). Ready for Stage 5.
 
 ## Stage 5 — First Safe inline function hook
 
-- [ ] `HookBuilder` minimal implementation
-- [ ] Typed function source
-- [ ] `CreateFunctionHook` for function pointers and non-capturing callables
-- [ ] Coldpatch + inline jump only
-- [ ] Build prepares a disabled hook
-- [ ] enable/disable/reset lifecycle
-- [ ] Original trampoline call
+- [x] `HookBuilder` minimal implementation
+- [x] Typed function source
+- [x] `CreateFunctionHook` for function pointers and non-capturing callables
+- [x] Coldpatch + inline jump only
+- [x] `HookId` (`std::uintptr_t`) and documented runtime-instance hook table
+- [x] Build prepares a disabled hook entry and returns `Result<HookId>` without activation; same-address duplicates fail with `HookAlreadyExists`
+- [x] `EnableHook`/`DisableHook`/`RemoveHook` lifecycle
+- [x] Deterministic `EnableAll`/`DisableAll` batch operations
+- [x] `GetOriginal<Fn>(id)` typed trampoline view and original trampoline call
 
 **Acceptance criteria**
 
-- [ ] One Safe inline function hook works on the documented subset.
-- [ ] No activation during build.
-- [ ] Lifecycle does not release in-use resources.
+- [x] One Safe inline function hook works on the documented subset.
+- [x] No activation during build.
+- [x] A same-address second build in the same runtime instance is refused with `HookAlreadyExists` and never overwrites the existing owner.
+- [x] HookId lifecycle, batch operations, and removal/reclamation do not release in-use resources.
+- [x] Stale-ID/ABA behavior and runtime-instance hook-table scope are documented.
+
+Implemented locally (uncommitted at time of writing): `include/VeilHook/Hook.hpp`
+(builder, `HookId`, `OriginalView<Fn>`, lifecycle, `GetOriginal<Fn>`),
+`src/hook/HookRegistry.{hpp,cpp}` (per-instance registry, detached detour stub,
+Stage 4 transaction wiring), `Capability::FunctionHook` advertised on the
+supported configuration, and `tests/test_hook.cpp` (11 cases: build-without-
+activation, duplicate refusal incl. concurrent single-winner, enable/disable/
+remove byte restoration, `GetOriginal` in prepared/enabled/disabled states,
+batch order, verified-rollback reservation release, error mapping, hotpatch/
+unsafe rejection, capability). Verified locally: all five presets build and
+pass `ctest` (16–17 suites), `clang-format` clean, `clang-tidy` (CI invocation)
+clean. Hosted CI not yet run (requires push). ADR-0008/ADR-0012 remain
+**Proposed** with `Owner approval: pending`. Deferred, as documented: capturing
+lambdas / `HookContext<Fn>` (Stage 6), hotpatch (Stage 7), deferred-reclamation
+completion/retry API, and batch failing-`HookId` reporting in `Error`.
 
 ---
 
@@ -178,12 +197,11 @@ in the Stage 4 report (§7). Ready for Stage 5.
 - [ ] Capturing lambda ownership
 - [ ] `HookContext<Fn>` with `call_original()` (no `call_next()`; no chains)
 - [ ] `request_disable_self()`
-- [ ] One active hook per target address; a second hook in the same runtime
-      instance is refused with `HookAlreadyExists` (ADR-0012)
+- [ ] In-flight callback and trampoline lifetime across callback-bound and self-disable paths
 
 **Acceptance criteria**
 
-- [ ] A same-address second hook is refused and never overwrites the existing patch.
+- [ ] Duplicate same-address rejection holds under concurrent callback/lifecycle stress and never overwrites the existing patch.
 - [ ] Original-call and self-disable semantics are deterministic for the single hook.
 - [ ] In-flight callbacks retain valid callback and trampoline state.
 - [ ] Single-hook stress tests pass.

@@ -41,7 +41,7 @@ TEST_CASE("Exported platform queries resolve through the DLL",
   CHECK(platform::Current() == CurrentPlatform());
   CHECK(platform::CurrentArchitecture() == CurrentArchitecture());
   CHECK(platform::Name(Platform::Windows) == "Windows");
-  CHECK(platform::IsSupportedTarget() == kSupportedConfiguration);
+  CHECK(platform::IsSupportedBuildConfiguration() == kSupportedConfiguration);
 }
 
 TEST_CASE("Exported version accessors resolve through the DLL",

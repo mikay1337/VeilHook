@@ -83,5 +83,5 @@ set is:
 
 Plus non-build jobs: `clang-format`, `clang-tidy`, and two gate jobs
 (`gate`, `gate-x86`) that assert unsupported configurations are *rejected* and
-that the opt-in escape hatch does not claim support. Hosted CI has not run yet
-at the time of writing (see Stage 0 report, risk R1).
+that the opt-in escape hatch does not claim support. Hosted CI is verified on
+`windows-2022` (see Stage 0 report §14.3).

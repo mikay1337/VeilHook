@@ -119,9 +119,7 @@ VEILHOOK_NODISCARD constexpr auto operator&(Capability lhs,
 // back, which loses type safety.
 VEILHOOK_NODISCARD constexpr auto operator~(Capability value) noexcept
     -> Capability
-{
-  return static_cast<Capability>(~static_cast<std::uint64_t>(value));
-}
+{ return static_cast<Capability>(~static_cast<std::uint64_t>(value)); }
 
 constexpr auto operator&=(Capability& lhs, Capability rhs) noexcept
     -> Capability&
@@ -204,7 +202,10 @@ constexpr auto DetectAbi() noexcept -> Abi
   {
     return Abi::Aapcs64;
   }
-  else { return Abi::Unknown; }
+  else
+  {
+    return Abi::Unknown;
+  }
 }
 
 }  // namespace detail
@@ -223,8 +224,9 @@ VEILHOOK_NODISCARD VEILHOOK_API auto CurrentAbi() noexcept -> Abi;
 // Capabilities of the backend that was actually compiled in.
 VEILHOOK_NODISCARD VEILHOOK_API auto Capabilities() noexcept -> Capability;
 
-// True when the compiled configuration ships hooking features at all.
-VEILHOOK_NODISCARD VEILHOOK_API auto IsSupportedTarget() noexcept -> bool;
+// True when the compiled build configuration is a supported configuration.
+VEILHOOK_NODISCARD VEILHOOK_API auto IsSupportedBuildConfiguration() noexcept
+    -> bool;
 
 // Human-readable names, stable enough for diagnostics and test output.
 VEILHOOK_NODISCARD VEILHOOK_API auto Name(Platform value) noexcept
@@ -237,21 +239,15 @@ VEILHOOK_NODISCARD VEILHOOK_API auto Name(Abi value) noexcept
 }  // namespace platform
 
 constexpr auto CurrentPlatform() noexcept -> Platform
-{
-  return detail::DetectPlatform();
-}
+{ return detail::DetectPlatform(); }
 
 constexpr auto CurrentArchitecture() noexcept -> Architecture
-{
-  return detail::DetectArchitecture();
-}
+{ return detail::DetectArchitecture(); }
 
 constexpr auto CurrentAbi() noexcept -> Abi { return detail::DetectAbi(); }
 
 VEILHOOK_NODISCARD inline auto HasCapability(Capability value) noexcept -> bool
-{
-  return (platform::Capabilities() & value) == value;
-}
+{ return (platform::Capabilities() & value) == value; }
 
 }  // namespace VeilHook
 

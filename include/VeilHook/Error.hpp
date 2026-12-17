@@ -156,46 +156,32 @@ class VEILHOOK_API Error
 
   //----- inspection ------------------------------------------------------
   VEILHOOK_NODISCARD constexpr auto Code() const noexcept -> ErrorCode
-  {
-    return code_;
-  }
+  { return code_; }
 
   // Not constexpr: it unconditionally calls the exported, out-of-line
   // CategoryOf, so no invocation can be a constant expression. MSVC 19.52
   // accepts the constexpr form, but MSVC 19.44 (the windows-2022 runner
   // toolset) rejects it with C3615.
   VEILHOOK_NODISCARD auto Category() const noexcept -> ErrorCategory
-  {
-    return CategoryOf(code_);
-  }
+  { return CategoryOf(code_); }
 
   VEILHOOK_NODISCARD constexpr auto Message() const noexcept -> std::string_view
-  {
-    return message_;
-  }
+  { return message_; }
 
   // Distinct from None() so callers can branch on "no platform detail".
   VEILHOOK_NODISCARD constexpr auto HasPlatformCode() const noexcept -> bool
-  {
-    return platform_code_ != 0;
-  }
+  { return platform_code_ != 0; }
 
   VEILHOOK_NODISCARD constexpr auto PlatformCode() const noexcept
       -> std::uint32_t
-  {
-    return platform_code_;
-  }
+  { return platform_code_; }
 
   //----- classification --------------------------------------------------
   VEILHOOK_NODISCARD constexpr auto IsOk() const noexcept -> bool
-  {
-    return code_ == ErrorCode::None;
-  }
+  { return code_ == ErrorCode::None; }
 
   VEILHOOK_NODISCARD constexpr auto IsFailure() const noexcept -> bool
-  {
-    return code_ != ErrorCode::None;
-  }
+  { return code_ != ErrorCode::None; }
 
   // True when the target's state is not known to be restored. Callers must
   // not treat such a failure as "nothing happened".
@@ -234,16 +220,12 @@ VEILHOOK_NODISCARD constexpr auto Ok() noexcept -> Result<> { return {}; }
 VEILHOOK_NODISCARD constexpr auto Fail(ErrorCode code,
                                        std::string_view message = {}) noexcept
     -> std::unexpected<Error>
-{
-  return std::unexpected(Error{code, message});
-}
+{ return std::unexpected(Error{code, message}); }
 
 VEILHOOK_NODISCARD constexpr auto Fail(ErrorCode code, std::string_view message,
                                        std::uint32_t platform_code) noexcept
     -> std::unexpected<Error>
-{
-  return std::unexpected(Error{code, message, platform_code});
-}
+{ return std::unexpected(Error{code, message, platform_code}); }
 
 }  // namespace VeilHook
 

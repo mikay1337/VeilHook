@@ -50,6 +50,7 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
+          toolset: '14.44'
 
       - name: Install Ninja
         uses: seanmiddleditch/gha-setup-ninja@v5
@@ -97,6 +98,7 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
+          toolset: '14.44'
 
       - name: Install Ninja
         uses: seanmiddleditch/gha-setup-ninja@v5
@@ -136,6 +138,7 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x86
+          toolset: '14.44'
 
       - name: Install Ninja
         uses: seanmiddleditch/gha-setup-ninja@v5
@@ -187,10 +190,10 @@ jobs:
         with:
           python-version: '3.12'
 
-      # Pinned to the version in .pre-commit-config.yaml so a local run and CI
-      # agree exactly.
+      # Pinned to the version in .pre-commit-config.yaml and local VS/LLVM 22.1.3
+      # so a local run and CI agree exactly.
       - name: Install clang-format
-        run: pip install clang-format==20.1.8
+        run: pip install clang-format==22.1.3
 
       # The pre-commit clang-format hook matches C++ and JSON files. This job
       # checks the same set, so a tree cannot pass one and fail the other.
@@ -218,6 +221,7 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
+          toolset: '14.44'
 
       - name: Install Ninja
         uses: seanmiddleditch/gha-setup-ninja@v5

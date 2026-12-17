@@ -11,11 +11,11 @@ reviewing dependencies and evidence.
 
 ## Stage 0 — Repository and engineering foundation
 
-Status: `[x]` complete; all acceptance criteria verified locally and on hosted
-CI (run `49660554151`, `v2` @ `4414e54`, 9 of 9 jobs passed). The earlier hosted
-run `49655502144` failed the two gate jobs; the cause was fixed in `4414e54`.
-Awaiting owner ADR review and Stage 0 sign-off. Stage 1 must not start until
-this is signed off.
+Status: `[x]` complete and signed off by owner (2026-12-17); all acceptance
+criteria verified locally and on hosted CI (run `49660554151`, `v2` @ `4414e54`,
+9 of 9 jobs passed). The earlier hosted run `49655502144` failed the two gate
+jobs; the cause was fixed in `4414e54`. Stage 0 ADRs (`0001`, `0002`, `0011`)
+are `Accepted`, and R2/R3/naming follow-ups are resolved. Ready for Stage 1.
 
 - [x] CMake project, C++23 configuration
 - [x] Compiler/platform/architecture detection and gate

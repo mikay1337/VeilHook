@@ -1,10 +1,10 @@
 # ADR 0011 — Platform, architecture and capability model
 
-- Status: **Proposed**
+- Status: **Accepted**
 - Date: 2026-12-15
 - Last revised: 2026-12-17
 - Stage: 0
-- Owner approval: pending
+- Owner approval: approved (2026-12-17)
 
 ## Context
 
@@ -25,8 +25,8 @@ because nothing included it.
 This revision makes the model precise enough to guide backend implementations:
 it separates the four dimensions (platform, architecture, instruction set,
 ABI), distinguishes process ABI from per-function calling convention, defines
-the capability bitmask rules, clarifies `IsSupportedTarget()`, and records the
-authoritative configure gate.
+the capability bitmask rules, defines `IsSupportedBuildConfiguration()`, and
+records the authoritative configure gate.
 
 ## Decision
 
@@ -78,8 +78,8 @@ Rules that follow from the separation:
    compile-time detected `Platform` and `Architecture` using explicit, known
    mappings. Unsupported or ambiguous combinations must produce
    `Abi::Unknown`. No guessed fallback is permitted. The generated
-   `Config.hpp` and `IsSupportedTarget()` report configuration support; they do
-   not substitute for ABI validation.
+   `Config.hpp` and `IsSupportedBuildConfiguration()` report configuration
+   support; they do not substitute for ABI validation.
 2. **Function calling convention.** The calling convention required by an
    individual function being intercepted is a per-target property and is
    separate from the process/build ABI. `DetectAbi()` does not and must not
@@ -184,12 +184,12 @@ Rules:
   mask semantics and does not change it in Stage 0 source; all existing
   capability bit assignments are preserved.
 
-### 4. `IsSupportedTarget()` — intended semantics and naming
+### 4. `IsSupportedBuildConfiguration()` — semantics and naming
 
-`IsSupportedTarget()` (declared in `include/VeilHook/Platform.hpp`, defined in
-`src/platform.cpp`) reports whether this build's configuration is a fully
-supported configuration as resolved by the configure gate. It does not report
-whether the code happens to compile, and it is not a promise that hooking
+`IsSupportedBuildConfiguration()` (declared in `include/VeilHook/Platform.hpp`,
+defined in `src/platform.cpp`) reports whether this build's configuration is a
+fully supported configuration as resolved by the configure gate. It does not
+report whether the code happens to compile, and it is not a promise that hooking
 capabilities are implemented: on Windows x64 during Stage 0 it returns `true`
 while `platform::Capabilities()` returns `Capability::None`.
 
@@ -197,16 +197,9 @@ Compilation success does not imply a supported configuration or implemented
 hooking capabilities. Unsupported configurations that compile under the
 development escape hatch (§5) must report `false` and advertise no capabilities.
 
-**Naming discrepancy and recommendation.** The preferred descriptive name is
-`IsSupportedBuildConfiguration()`, but Stage 0 source already exposes
-`IsSupportedTarget()` in the public header `Platform.hpp`, its definition in
-`src/platform.cpp`, and tests (`tests/test_platform.cpp`,
-`tests/test_compile_time.cpp`, `tests/test_export.cpp`); documentation also
-refers to it. This documentation-only ADR does not rename or modify source
-code. A follow-up API/naming decision should rename it to
-`IsSupportedBuildConfiguration()` (updating source, tests, and docs together)
-or explicitly retain the existing name; until then the existing name's intended
-semantics are those stated here.
+**Naming decision.** Renamed from `IsSupportedTarget()` to
+`IsSupportedBuildConfiguration()` on 2026-12-17 following owner review of this
+ADR (updating public header, implementation, tests, and Stage 0 docs together).
 
 ### 5. The configure gate is authoritative
 
@@ -223,7 +216,7 @@ semantics are those stated here.
   assertion of platform support. Enabling it must not cause unsupported
   backends to advertise capabilities they do not implement. In Stage 0
   `platform::Capabilities()` unconditionally returns `Capability::None`, and
-  `kSupportedConfiguration` / `IsSupportedTarget()` are `false` on such
+  `kSupportedConfiguration` / `IsSupportedBuildConfiguration()` are `false` on such
   configurations. A successful configure/build under this option must not be
   interpreted as platform support.
 - The configure gate uses the compiler target architecture
@@ -249,20 +242,20 @@ semantics are those stated here.
   `tests/test_platform.cpp` asserts this, including the absence of all hooking
   bits and selected memory/instruction bits).
 - Compile-time implementation availability and runtime operation success stay
-  distinct: capability bits and `IsSupportedTarget()` answer what the compiled
-  configuration/backend implements; runtime failures (protection, access,
+  distinct: capability bits and `IsSupportedBuildConfiguration()` answer what the
+  compiled configuration/backend implements; runtime failures (protection, access,
   page state, CPU availability, synchronization) are returned as operation
   errors and never reported as missing capability or silent success.
 - `Capability` has unallocated bits and reserved ranges (32–39, 42–63). Using a
   bit from an unassigned range is a review failure requiring an explicit ADR
   update, not a silent new feature.
-- Naming follow-up: `IsSupportedTarget()` is retained for Stage 0; renaming it
-  to `IsSupportedBuildConfiguration()` is recommended for owner/API decision
-  rather than silently changed here.
+- Naming decision applied: `IsSupportedTarget()` was renamed to
+  `IsSupportedBuildConfiguration()` across public API, tests, and documentation
+  on 2026-12-17.
 - Open implementation gap to track: the current `detail::DetectAbi()` Arm64
   branch does not distinguish platforms; it must be tightened to explicit
   platform-specific mappings (or `Abi::Unknown` where unverified) before an
-  ARM64 port is claimed. This ADR does not modify source code.
+  ARM64 port is claimed.
 
 ## Implementation status (Stage 0)
 
@@ -273,8 +266,9 @@ Verified against source and documentation on 2026-12-17:
   `include/VeilHook/Platform.hpp`.
 - `Capability` bits 0–4, 8–9, 16–18, 24–29, 40–41 exist with the positions in
   the table above; no reserved bit is assigned.
-- `platform::Capabilities()` returns `Capability::None`; `IsSupportedTarget()`
-  returns `kSupportedConfiguration` from the generated `Config.hpp`.
+- `platform::Capabilities()` returns `Capability::None`;
+  `IsSupportedBuildConfiguration()` returns `kSupportedConfiguration` from the
+  generated `Config.hpp`.
 - `InstructionSet` has no source representation in Stage 0; it is a planned
   decoder/codegen interface concept (`docs/architecture/platform-abstraction.md`,
   ADR 0004).

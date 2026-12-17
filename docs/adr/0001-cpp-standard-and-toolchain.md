@@ -1,9 +1,9 @@
 # ADR 0001 — C++ standard and toolchain baseline
 
-- Status: **Proposed**
+- Status: **Accepted**
 - Date: 2026-12-15
 - Stage: 0
-- Owner approval: pending
+- Owner approval: approved (2026-12-17)
 
 ## Context
 
@@ -38,6 +38,4 @@ toolchain, which is why it never reached a building state.
 - Adding a real port (for example Linux x64) requires changing the gate, the
   CI matrix, and the capability table together. It cannot happen by accident.
 - `/std:c++latest` means a compiler update can change language behaviour. CI
-  currently uses the `windows-2022` runner image's default toolset rather than a
-  pinned one, so a toolset change arrives without a diff. Pinning is a known
-  gap, recorded in the Stage 0 report rather than described as solved here.
+  pins MSVC toolset `14.44` on `windows-2022` (see Stage 0 report R2).

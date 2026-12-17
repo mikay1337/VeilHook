@@ -70,7 +70,7 @@ static_assert(VeilHook::CompiledVersion().patch == VeilHook::kVersionPatch);
 static_assert(noexcept(VeilHook::RuntimeVersion()));
 static_assert(noexcept(VeilHook::CheckVersionCompatibility()));
 static_assert(noexcept(VeilHook::platform::Capabilities()));
-static_assert(noexcept(VeilHook::platform::IsSupportedTarget()));
+static_assert(noexcept(VeilHook::platform::IsSupportedBuildConfiguration()));
 static_assert(noexcept(VeilHook::CurrentPlatform()));
 static_assert(noexcept(VeilHook::CurrentArchitecture()));
 static_assert(noexcept(VeilHook::CurrentAbi()));

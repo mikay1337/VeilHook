@@ -37,8 +37,6 @@ auto Version::ToString() const -> std::string
 auto RuntimeVersion() noexcept -> Version { return kBuildVersion; }
 
 auto CheckVersionCompatibility() noexcept -> bool
-{
-  return RuntimeVersion().Encoded() == CompiledVersion().Encoded();
-}
+{ return RuntimeVersion().Encoded() == CompiledVersion().Encoded(); }
 
 }  // namespace VeilHook

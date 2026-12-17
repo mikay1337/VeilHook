@@ -147,10 +147,10 @@ TEST_CASE("Capability bitmask supports combination",
   CHECK((combined & Capability::QueryMemory) == Capability::None);
 }
 
-TEST_CASE("Supported target report matches the configured gate",
+TEST_CASE("Supported build configuration report matches the configured gate",
           "[platform]")  // NOLINT
 {
-  CHECK(platform::IsSupportedTarget() == kSupportedConfiguration);
+  CHECK(platform::IsSupportedBuildConfiguration() == kSupportedConfiguration);
 
   if constexpr (kSupportedConfiguration)
   {

@@ -1,7 +1,7 @@
 # Stage 0 — Repository and engineering foundation
 
-- Status: **complete; all Stage 0 acceptance criteria verified, including hosted CI; awaiting owner review**
-- Date: 2026-12-15 (final audit 2026-12-16, §13; hosted CI verified 2026-12-16, §14)
+- Status: **complete and signed off by owner (2026-12-17); ready for Stage 1**
+- Date: 2026-12-15 (final audit 2026-12-16, §13; hosted CI verified 2026-12-16, §14; owner sign-off 2026-12-17, §15)
 - Branch: `v2`
 - Scope: PRD §12 Stage 0 only. No Stage 1 work was started.
 
@@ -549,8 +549,8 @@ two exclusions:
 | Id | Item | Status | Impact | Mitigation / next step |
 |---|---|---|---|---|
 | R1 | **Hosted CI initially failed 2 of 9 jobs; resolved by re-run.** Run `49655502144` (`v2` @ `4194bab`) failed `gate` and `gate-x86` because GitHub's `pwsh` wrapper exited with `$LASTEXITCODE=1` from the expected-failure configure. Fixed in `4414e54` (each gate step ends with `exit 0`); hosted re-run `49660554151` (`v2` @ `4414e54`) passed **9 of 9 jobs**. | **Resolved** | None — "CI reproduces the local build" is verified on the hosted runner. | None. Future changes still go through the same workflow. |
-| R2 | **Toolset is not pinned in CI.** `windows-2022` currently ships MSVC 14.44; local is 14.52. Two real 14.44 defects were found and fixed during audit (§2.1). | Open | A future runner toolset update can change behaviour with no diff. | Pin the toolset explicitly, or accept and document the drift. Owner decision. |
-| R3 | **clang-format version skew.** Local 22.1.3 vs pinned 20.1.8; they disagree on formatting. | Open (mitigated) | Formatting locally with 22.1.3 produces a tree that fails CI. | Tree formatted with 20.1.8; pre-commit now runs and passes; CI `format` checks the same 15 files. |
+| R2 | **Toolset is not pinned in CI.** `windows-2022` currently ships MSVC 14.44; local is 14.52. Two real 14.44 defects were found and fixed during audit (§2.1). | **Resolved** | A future runner toolset update can change behaviour with no diff. | Owner chose to pin CI `windows-2022` to `toolset: '14.44'` in `.github/workflows/windows.yml` (§15). |
+| R3 | **clang-format version skew.** Local 22.1.3 vs pinned 20.1.8; they disagree on formatting. | **Resolved** | Formatting locally with 22.1.3 produced a tree that failed CI 20.1.8. | Owner chose to bump `.pre-commit-config.yaml` and `.github/workflows/windows.yml` to `clang-format` `22.1.3`, matching local VS/LLVM; tree formatted and verified (§15). |
 | R3b | **clang-tidy pinning.** 20.1.8 does not exist on PyPI; 20.1.0 cannot parse MSVC 19.52 headers. | **Resolved** | Tidy job would have failed before linting. | Workflow installs 22.1.8; verified exit 0 on 14.52 and 14.44 headers (§4.5). |
 | R4 | **`Error` messages are non-owning `string_view`.** | Open | A dynamically formatted message dangles. Documented in `public-api.md` §4. | Stage 5 should add an owning variant or forbid formatting into `Error`. |
 | R5 | **`Capability` is a bitmask enum, which two analyzers dislike.** | Open (accepted) | Further lint suppressions may be needed as checks change. | Exclusions documented with reasons in `.clang-tidy`. |
@@ -569,9 +569,7 @@ two exclusions:
 - No Stage 1 work: no memory interface, no protection RAII, no near allocation.
 - No `Capability` bits are advertised, including memory and instruction bits,
   so a caller cannot discover a feature that does not exist.
-- ADRs `0001`-`0011` are all `Proposed` with `Owner approval: pending`; the
-  later-stage ones describe intended design and contain no implementation
-  evidence, because none exists yet.
+- Stage 0 ADRs (`0001`, `0002`, `0011`) are `Accepted` (owner-approved 2026-12-17); later-stage ADRs (`0003`–`0010`) remain `Proposed` until their respective stages produce prototype evidence.
 
 ---
 
@@ -883,10 +881,10 @@ wrapper with the same prepend/append behavior:
 - With the previous local tests (plain `pwsh -File`, no wrapper), exit was 0 —
   which is why the local audit missed it.
 
-**Fix applied to `.github/workflows/windows.yml`** (working tree, uncommitted):
-each of the three gate steps now ends with `exit 0` after its assertions, with
-a comment explaining the wrapper behavior. Verified locally under the exact
-wrapper for all three scripts:
+**Fix applied to `.github/workflows/windows.yml`:** each of the three gate steps
+now ends with `exit 0` after its assertions, with a comment explaining the
+wrapper behavior. Verified locally under the exact wrapper for all three
+scripts:
 
 ```
 gate       non-MSVC ABI compiler must fail      -> 0
@@ -915,3 +913,29 @@ The fix was committed and pushed as `4414e54`, and the hosted re-run
 1. Review the eleven `Proposed` ADRs (notably `0011` as an addition beyond the
    prescribed ten) and decide R2 (toolset pinning) and R3 (formatter pinning).
 2. Sign off Stage 0; only then start Stage 1.
+
+---
+
+## 15. Owner review and Stage 0 sign-off (2026-12-17)
+
+Owner review completed on 2026-12-17:
+
+1. **ADR approvals:**
+   - `0001-cpp-standard-and-toolchain.md` → **`Accepted`** (`Owner approval: approved (2026-12-17)`).
+   - `0002-error-model.md` → **`Accepted`** (`Owner approval: approved (2026-12-17)`).
+   - `0011-platform-and-capability-model.md` (revised by owner) → **`Accepted`** (`Owner approval: approved (2026-12-17)`).
+   - `0003`–`0010` remain `Proposed` until their respective stages produce prototype evidence.
+2. **R2 resolved (CI toolset pinning):** `.github/workflows/windows.yml` now pins `toolset: '14.44'` on all `ilammy/msvc-dev-cmd@v1` steps (`build`, `gate`, `gate-x86`, `tidy`).
+3. **R3 resolved (formatter pinning):** `.github/workflows/windows.yml` and `.pre-commit-config.yaml` now pin `clang-format` `22.1.3` (matching local VS/LLVM `22.1.3`). All 15 C++/JSON files were formatted and verified (`clang-format --style=file --dry-run --Werror`, exit 0).
+4. **Public API rename applied:** `platform::IsSupportedTarget()` was renamed to `platform::IsSupportedBuildConfiguration()` across `include/VeilHook/Platform.hpp`, `src/platform.cpp`, `tests/test_compile_time.cpp`, `tests/test_platform.cpp`, `tests/test_export.cpp`, and Stage 0 architecture/ADR docs.
+5. **Post-change verification (2026-12-17):**
+   - `msvc-x64-debug`: build 0, `ctest` 4/4 passed.
+   - `msvc-x64-release`: build 0, `ctest` 4/4 passed.
+   - `msvc-x64-shared`: build 0, `ctest` 5/5 passed (including `test_export`).
+   - `clang-cl-x64-debug`: build 0, `ctest` 4/4 passed.
+   - `msvc-x64-asan`: build 0, `ctest` 4/4 passed.
+   - `msvc-x64-no-vcpkg`: build 0, `ctest` 4/4 passed.
+   - `clang-format` 22.1.3 (`--dry-run --Werror`, 15 files): exit 0.
+   - `clang-tidy` (local `22.1.3`, debug DB 7 TUs + shared DB `test_export.cpp`): exit 0.
+   - Note: the updated `.github/workflows/windows.yml` (`toolset: '14.44'` and `clang-format==22.1.3`) has been verified locally for formatting/lint/build and awaits the next push to run on hosted `windows-2022`.
+6. **Stage 0 signed off:** Stage 0 is signed off by the owner; Stage 1 (`MemoryOperations`) is cleared to begin.

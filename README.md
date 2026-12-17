@@ -26,7 +26,7 @@ capabilities; no hooking capability is advertised.
 |---|---|
 | OS | Windows x64 user-mode, in-process |
 | Language | C++23 |
-| Toolchains | MSVC and clang-cl (both in the CI matrix; hosted CI has not run yet) |
+| Toolchains | MSVC and clang-cl (both verified locally and in hosted Windows x64 CI) |
 | Shared / static | Both; the shared build adds the export/import test |
 
 Any other platform, architecture or compiler is a **hard configure error**, not

@@ -1,9 +1,9 @@
 # ADR 0002 — Error model
 
-- Status: **Proposed**
+- Status: **Accepted**
 - Date: 2026-12-15
 - Stage: 0
-- Owner approval: pending
+- Owner approval: approved (2026-12-17)
 
 ## Context
 

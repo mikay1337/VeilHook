@@ -39,15 +39,14 @@ auto Current() noexcept -> Platform
 }
 
 auto CurrentArchitecture() noexcept -> Architecture
-{
-  return VeilHook::CurrentArchitecture();
-}
+{ return VeilHook::CurrentArchitecture(); }
 
 auto CurrentAbi() noexcept -> Abi { return VeilHook::CurrentAbi(); }
 
 auto Capabilities() noexcept -> Capability { return BackendCapabilities(); }
 
-auto IsSupportedTarget() noexcept -> bool { return kSupportedConfiguration; }
+auto IsSupportedBuildConfiguration() noexcept -> bool
+{ return kSupportedConfiguration; }
 
 auto Name(Platform value) noexcept -> std::string_view
 {

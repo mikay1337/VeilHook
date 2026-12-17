@@ -61,8 +61,8 @@ auto Capabilities() noexcept -> Capability;   // bitmask
   a new feature lands inside its group without renumbering.
 - A caller must be able to trust the answer. Advertising a capability that is not
   implemented is a defect, not a shortcut.
-- `IsSupportedTarget()` reports whether *this build* is a fully supported
-  configuration. It is not a promise that every capability is present.
+- `IsSupportedBuildConfiguration()` reports whether *this build* is a fully
+  supported configuration. It is not a promise that every capability is present.
 
 ## 4. Failure, not placeholder
 

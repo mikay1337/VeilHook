@@ -1,9 +1,10 @@
 # ADR 0006 — Thread coordination
 
-- Status: **Proposed**
+- Status: **Accepted**
 - Date: 2026-12-15
+- Last revised: 2026-12-18
 - Stage: 4
-- Owner approval: pending
+- Owner approval: approved (2026-12-18)
 
 ## Context
 
@@ -50,8 +51,11 @@ Stage 5.
 Implemented as proposed (`ThreadCoordinator` in
 `src/synchronization/`, `Win32ThreadCoordinator` in
 `src/platform/windows/`); see `docs/architecture/patch-transaction.md` §2-3
-and `docs/implementation/stage-reports/stage-4.md`. Status remains
-**Proposed** (owner approval pending). Evidence gathered:
+and `docs/implementation/stage-reports/stage-4.md`. Status: **Accepted** by
+the owner on 2026-12-18, with Stage 4 signed off the same day; hosted CI
+run `50142298572` (`a8757a5`) was still running its `clang-tidy` job at
+the time of approval — the other eight jobs had passed — and its final
+conclusion is recorded in the stage report. Evidence gathered:
 
 - Suspension **plus** instruction-pointer inspection is required and
   implemented: ToolHelp snapshot, suspend all but the caller, `Rip` checked

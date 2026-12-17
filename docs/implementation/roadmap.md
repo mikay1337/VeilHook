@@ -126,14 +126,17 @@ checks pass; no patching or hooking work was started.
 
 ## Stage 4 — Patch transaction and thread coordination prototype
 
-Status: `[~]` implementation complete locally; owner review pending.
-ADR-0005/0006 implemented as **Proposed** (owner approval still pending).
-Safety assumptions are written down in
+Status: `[x]` complete and signed off by owner (2026-12-18). ADR-0005/0006
+are **Accepted** (`Owner approval: approved (2026-12-18)`). Safety
+assumptions are written down in
 [`docs/architecture/patch-transaction.md`](../architecture/patch-transaction.md);
 thread-creation races, loader-lock deadlock hazards, commit atomicity and
 coordination time bounding are documented limitations carried to Stage 5+.
-All five local presets, format and tidy checks pass; hosted CI has not run
-because nothing was pushed. Ready for Stage 5 review.
+All five local presets, format and tidy checks pass. Hosted CI run
+`50142298572` on `v2` @ `a8757a5` (implementation `8151d10` plus the
+`clang-cl` cast fix) was still running its `clang-tidy` job at approval
+time — the other eight jobs had passed; its final conclusion is recorded
+in the Stage 4 report (§7). Ready for Stage 5.
 
 - [x] Patch plan representation
 - [x] Snapshot and revalidation

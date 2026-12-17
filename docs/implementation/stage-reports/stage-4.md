@@ -1,13 +1,12 @@
 # Stage 4 — Patch transaction and Windows x64 thread-coordination prototype
 
-- Status: **implementation complete locally; owner review pending**
+- Status: **complete and signed off by owner (2026-12-18)**
 - Date: 2026-12-18
-- Branch: `v2` (based on Stage 3 sign-off state `6ddad5e`, ahead of
-  `origin/v2` by that docs-only commit; hosted CI has not run for Stage 4
-  because nothing was pushed)
-- Scope: PRD §12 Stage 4 only. ADR-0005 and ADR-0006 were implemented as
-  **Proposed**, owner approval still pending. No hook registry, dispatcher,
-  or public API work was started (Stage 5).
+- Branch: `v2` (based on Stage 3 sign-off state `6ddad5e`). Implementation
+  `8151d10`, plus the `clang-cl` CI fix `a8757a5` described in §5.
+- Scope: PRD §12 Stage 4 only. ADR-0005 and ADR-0006 are **Accepted**
+  (owner approval 2026-12-18). No hook registry, dispatcher, or public API
+  work was started (Stage 5).
 
 This report records what was built, the commands that were run with their real
 exit statuses, and what is still unresolved.
@@ -141,15 +140,30 @@ All commands were run locally under `vcvars64.bat`:
 - `clang-tidy -p out/build/msvc-x64-shared` on `tests/test_export.cpp`:
   clean (exit 0).
 
-Hosted CI has **not** run for Stage 4: the branch is local-ahead of
-`origin/v2` and nothing was pushed. The verification above is local only.
+Hosted CI run `50137267390` on `8151d10` failed only its
+`clang-cl-x64-debug` job at build time: the VS-bundled older `clang-cl` on
+the runner flagged the direct `FARPROC` cast in
+`Win32ThreadCoordinator.cpp` as `-Wcast-function-type-mismatch`, an error
+under `/WX` (local LLVM 22.1.3 did not). Fixed in `a8757a5` by routing the
+cast through `void*` (with the tidy suppression extended to
+`bugprone-casting-through-void`), re-verified locally in the
+`clang-cl-x64-debug` and `msvc-x64-debug` presets plus format and tidy.
+
+Hosted CI run `50142298572` on `a8757a5` was still in progress at the time
+of owner approval: eight of nine jobs had passed (all five build presets,
+`clang-format`, `gate`, `gate-x86`) while the `clang-tidy` job's
+"Run clang-tidy" step was still running. The owner approved ADR-0005/0006
+and signed off Stage 4 on 2026-12-18 with that pending noted here; the
+run's final conclusion is recorded in §7 below and must not be read
+backwards into the approval time.
 
 ---
 
 ## 6. Unresolved items
 
-- Owner review and sign-off of Stage 4; ADR-0005/0006 remain **Proposed**
-  with `Owner approval: pending` (implementation followed them as written).
+- None blocking sign-off. Owner review is complete (2026-12-18);
+  ADR-0005/0006 are **Accepted** with `Owner approval: approved
+  (2026-12-18)`.
 - Documented limitations carried forward (see `patch-transaction.md` §3-4):
   thread creation during the window, loader-lock deadlock hazards, caller-
   stack heuristic limits, non-atomic commit, no coordination time bound,
@@ -158,3 +172,11 @@ Hosted CI has **not** run for Stage 4: the branch is local-ahead of
   publication sink is where it plugs in.
 - True atomicity of the five-byte commit (ADR-0005 open question) and
   bounded coordination time (ADR-0006 open questions) remain open.
+
+---
+
+## 7. Hosted CI final conclusion (to be filled in after run completion)
+
+Pending — run `50142298572` (`a8757a5`) had not completed when Stage 4 was
+signed off (see §5). Fill in its final conclusion here once it finishes; do
+not amend the approval date or wording above.

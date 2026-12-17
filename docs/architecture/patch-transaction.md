@@ -1,7 +1,7 @@
 # VeilHook — Patch Transaction
 
 Status: **Implemented (Stage 4 prototype)**
-Owner approval: pending (ADR-0005 / ADR-0006 remain Proposed)
+Owner approval: approved (2026-12-18); ADR-0005 / ADR-0006 are **Accepted**
 
 This document records the safety assumptions of the Stage 4 patch transaction
 and thread-coordination prototype, and the limitations that remain open for

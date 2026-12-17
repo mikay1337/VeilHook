@@ -1,8 +1,8 @@
 # Stage 1 - Memory and executable allocation primitives
 
-- Status: **implementation complete and verified locally (2026-12-17); owner review pending**
+- Status: **complete and signed off by owner (2026-12-17); ready for Stage 2**
 - Date: 2026-12-17
-- Branch: `v2`
+- Branch: `v2` (Stage 1 commit `bd4d3f2`; owner review/CI commit `ae8e938`)
 - Scope: PRD §12 Stage 1 only. No instruction decoding, relocation, patching or
   hooking work was started.
 
@@ -30,7 +30,7 @@ From PRD §12
   target memory (not yet implemented); unsupported functionality returns
   capability errors, never placeholder behavior.
 
-From ADR-0003 (`Proposed`; contract implemented in this stage):
+From ADR-0003 (`Accepted` 2026-12-17; contract implemented in this stage):
 
 - `MemoryOperations` methods return `Result<T>` and never throw; unimplemented
   operations fail with `UnsupportedCapability` (202).
@@ -67,7 +67,7 @@ From ADR-0011 (`Accepted`):
 | clang-format | 22.1.3 (pinned in `.pre-commit-config.yaml` and CI) |
 | clang-tidy | 22.1.3 local; CI pins 22.1.8 |
 | Shell used | `cmd /c "call vcvars64.bat && ..."` from PowerShell |
-| Hosted CI | Not yet run on the Stage 1 change; Stage 0 run `49660554151` was 9/9 green |
+| Hosted CI | Run `49970846478` (`v2` @ `ae8e938`): **success**, 9/9 jobs passed (§10) |
 
 ---
 
@@ -96,7 +96,7 @@ From ADR-0011 (`Accepted`):
 | `tests/CMakeLists.txt` | Registers `test_memory.cpp` and `test_memory_fake.cpp`; adds a private `src` include directory to test executables. |
 | `tests/test_platform.cpp` | Stage 1 capability advertisement test (supported configuration has the five memory bits and no unimplemented bits; opt-in unsupported reports `Capability::None`); includes pre-existing owner rename updates. |
 | `tests/test_error.cpp` | Adds 307/308 to the documented-code completeness test. |
-| `docs/adr/0003-memory-abstraction.md` | Added "Stage 1 implementation notes" recording how the open questions were resolved. Status remains `Proposed` / owner approval pending. |
+| `docs/adr/0003-memory-abstraction.md` | Added "Stage 1 implementation notes" recording how the open questions were resolved. Owner approved the ADR (`Accepted`, 2026-12-17). |
 | `docs/architecture/platform-abstraction.md` | Stage 1 status, `MemoryOperations` marked implemented, `InstructionDecoder` naming aligned with ADR-0004, capability bits and fallback backend documented. |
 | `docs/architecture/overview.md` | Stage 1 scope/capability status. |
 | `README.md` | Stage 1 status line. |
@@ -288,8 +288,8 @@ toolset with `/W4 /WX`.
 
 | Id | Item | Status | Impact | Mitigation / next step |
 |---|---|---|---|---|
-| S1 | ADR-0003 is still `Proposed` / owner approval pending. | Open | Stage 1 implementation predates formal ADR acceptance. | Owner review of ADR-0003 §Stage 1 implementation notes and this report. |
-| S2 | Hosted CI has not run on the Stage 1 change. | Open | Local green does not yet match hosted `windows-2022`. | Push `v2` or open PR; expected 9/9 jobs as in Stage 0. |
+| S1 | ADR-0003 was `Proposed` / owner approval pending. | **Resolved** (2026-12-17) | Stage 1 implementation predated formal ADR acceptance. | Owner approved ADR-0003 (`Accepted`, owner approval 2026-12-17); see §10. |
+| S2 | Hosted CI had not run on the Stage 1 change. | **Resolved** (2026-12-17) | Local green did not yet match hosted `windows-2022`. | Hosted run `49970846478` (`v2` @ `ae8e938`) passed 9 of 9 jobs; see §10. |
 | S3 | ADR-0011 (`Accepted`) §implementation status still describes Stage 0 (`Capabilities()` returns `None`). | Open (documentation) | A reader of ADR-0011 alone could miss Stage 1 advertisement. | Owner decision whether to append a Stage 1 status note to the accepted ADR or leave accepted ADRs historical; Stage 1 report and ADR-0003 notes record the change. |
 | S4 | `Error` messages remain non-owning `string_view` (Stage 0 R4). | Open (accepted) | Dynamically formatted message would dangle; Stage 1 uses literals only. | Track under Stage 0 R4. |
 | S5 | No W^X enforcement inside `Protect()` beyond mapping caller-requested protection and executable-allocation default. | Open design boundary | Caller can still request RWX explicitly. | Publication/lifecycle layer (ADR-0005) owns policy; memory layer honors explicit caller requests. |
@@ -307,8 +307,10 @@ toolset with `/W4 /WX`.
   `Win32Memory.hpp` remain internal under `src/`.
 - No region-query cache.
 - No changes to accepted ADR bodies for 0001/0002/0011 beyond the pre-existing
-  owner edits.
-- No push of any stage commit.
+  owner edits; ADR-0011 was not given a Stage 1 addendum (open documentation
+  note in §10).
+- Stage 1 was pushed to `origin/v2` for hosted CI as part of the owner
+  review/CI-pin commit `ae8e938` (see §10).
 
 ---
 
@@ -316,14 +318,31 @@ toolset with `/W4 /WX`.
 
 Stage 1 satisfies the PRD §12 checklist and acceptance criteria locally across
 all six presets, with format and tidy clean and toolset-14.44 validation green.
-Owner action requested:
+ADR-0003 is approved and the stage is signed off (§10); Stage 2 may begin.
 
-1. Approve ADR-0003 (or record required changes) now that the destructor
-   fallback, guard ownership, error-code and failure-injection questions are
-   resolved in code and tests.
-2. Confirm whether ADR-0011's Stage 0 implementation-status section should get a
-   Stage 1 addendum.
-3. Run hosted CI on the Stage 1 commit before starting Stage 2.
+---
 
-Stage 2 must not start until ADR-0003 review is complete or the owner explicitly
-accepts the recorded exception.
+## 10. Owner review and Stage 1 sign-off (2026-12-17)
+
+Owner review completed on 2026-12-17:
+
+1. **ADR approval:** `docs/adr/0003-memory-abstraction.md` is **`Accepted`**
+   with `Owner approval: approved (2026-12-17)`. The "Stage 1 implementation
+   notes" section records how the open questions (destructor-fallback
+   observability, guard/backend ownership, query caching, near-allocation
+   search, failure injection, write/cache error codes) were resolved in code.
+2. **Hosted CI:** run
+   [`49970846478`](https://github.com/mikay1337/VeilHook/actions/runs/49970846478)
+   on `v2` @ `ae8e938` concluded **success**, all 9 of 9 jobs passed:
+   - `msvc-x64-debug`, `msvc-x64-release`, `msvc-x64-shared`,
+     `clang-cl-x64-debug`, `msvc-x64-asan`
+   - `clang-format`, `clang-tidy`
+   - `gate`, `gate-x86`
+3. **Branch state:** `v2` pushed to `origin/v2`; local and remote are in sync
+   at `ae8e938` (Stage 1 implementation `bd4d3f2`, owner review/CI-pin commit
+   `ae8e938`).
+4. **Stage 1 signed off:** the owner signed off Stage 1 on 2026-12-17. Stage 2
+   (x64 instruction decoding and analysis) is cleared to begin.
+5. **Open documentation item retained:** ADR-0011's Stage 0
+   implementation-status section was not amended with a Stage 1 note; the
+   Stage 1 status is recorded in ADR-0003, the roadmap, and this report.

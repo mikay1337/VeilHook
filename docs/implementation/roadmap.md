@@ -51,10 +51,10 @@ are `Accepted`, and R2/R3/naming follow-ups are resolved. Ready for Stage 1.
 
 ## Stage 1 — Memory and executable allocation primitives
 
-Status: `[x]` implementation complete and verified locally on 2026-12-17
-(all six presets configure/build/test green, formatting and static analysis
-clean; evidence in the Stage 1 report). Hosted CI has not yet run on this
-change, and ADR-0003 remains `Proposed` / owner approval pending.
+Status: `[x]` complete and signed off by owner (2026-12-17); all acceptance
+criteria verified locally and on hosted CI (run `49970846478`, `v2` @ `ae8e938`,
+9 of 9 jobs passed). ADR-0003 is `Accepted` (`Owner approval: approved
+(2026-12-17)`). Ready for Stage 2.
 
 - [x] `MemoryOperations` interface: query, protect, restore
 - [x] Executable allocation and release

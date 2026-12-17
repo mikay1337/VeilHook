@@ -1,10 +1,10 @@
 # ADR 0003 — Memory abstraction
 
-- Status: **Proposed**
+- Status: **Accepted**
 - Date: 2026-12-15
 - Last revised: 2026-12-17
 - Stage: 1
-- Owner approval: pending
+- Owner approval: approved (2026-12-17)
 
 ## Context
 
@@ -231,12 +231,11 @@ memory (`QueryMemory` 0, `ChangeProtection` 1, `ExecutableAllocation` 2,
 advertised once the corresponding operations are actually implemented. Stage 0
 advertises `Capability::None` and this ADR does not change that.
 
-## Stage 1 implementation notes (2026-12-17; pending owner review)
+## Stage 1 implementation notes (2026-12-17)
 
-The status above remains `Proposed` / owner approval pending. This section
-records how Stage 1 resolved the open questions in code and tests; it does not
-retroactively approve the ADR. Evidence is in
-`docs/implementation/stage-reports/stage-1.md`.
+The owner approved this ADR on 2026-12-17 after Stage 1 implemented the
+contract below in code and tests. This section records how the open questions
+were resolved; evidence is in `docs/implementation/stage-reports/stage-1.md`.
 
 - **Destructor-fallback failure reporting.** `MemoryOperations` exposes
   non-throwing observability: per-backend atomic counters

@@ -175,7 +175,10 @@ in the Stage 4 report (§7). Ready for Stage 5.
 - [x] HookId lifecycle, batch operations, and removal/reclamation do not release in-use resources.
 - [x] Stale-ID/ABA behavior and runtime-instance hook-table scope are documented.
 
-Implemented locally (uncommitted at time of writing): `include/VeilHook/Hook.hpp`
+Status: `[x]` complete and signed off by owner (2026-12-18). ADR-0008/0012 are
+**Accepted** (`Owner approval: approved (2026-12-18)`); hosted CI run
+`50178168099` on `acd9cae` passed all nine jobs.
+Implemented (commit `acd9cae`): `include/VeilHook/Hook.hpp`
 (builder, `HookId`, `OriginalView<Fn>`, lifecycle, `GetOriginal<Fn>`),
 `src/hook/HookRegistry.{hpp,cpp}` (per-instance registry, detached detour stub,
 Stage 4 transaction wiring), `Capability::FunctionHook` advertised on the
@@ -185,10 +188,11 @@ remove byte restoration, `GetOriginal` in prepared/enabled/disabled states,
 batch order, verified-rollback reservation release, error mapping, hotpatch/
 unsafe rejection, capability). Verified locally: all five presets build and
 pass `ctest` (16–17 suites), `clang-format` clean, `clang-tidy` (CI invocation)
-clean. Hosted CI not yet run (requires push). ADR-0008/ADR-0012 remain
-**Proposed** with `Owner approval: pending`. Deferred, as documented: capturing
+clean; hosted CI run `50178168099` passed all nine jobs. Deferred, as documented: capturing
 lambdas / `HookContext<Fn>` (Stage 6), hotpatch (Stage 7), deferred-reclamation
 completion/retry API, and batch failing-`HookId` reporting in `Error`.
+
+**Evidence:** [`docs/implementation/stage-reports/stage-5.md`](stage-reports/stage-5.md)
 
 ---
 

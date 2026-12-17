@@ -1,10 +1,10 @@
 # ADR 0008 — Callback lifetime and reclamation
 
-- Status: **Proposed**
+- Status: **Accepted**
 - Date: 2026-12-15
 - Last revised: 2026-12-18
 - Stage: 5–6
-- Owner approval: pending
+- Owner approval: approved (2026-12-18)
 
 ## Context
 
@@ -20,7 +20,18 @@ hook handle and no destructor-based cleanup. Reclamation is therefore an
 explicit `RemoveHook(HookId)` operation whose result can report a deferred
 outcome. This ADR defines the lifetime contract for that model.
 
-## Proposed decision
+## Decision
+
+Accepted by the owner on 2026-12-18, with Stage 5 signed off the same day.
+The Stage 5 subset is implemented in `src/hook/HookRegistry.{hpp,cpp}`:
+explicit `RemoveHook`, trampoline-range coordination before reclamation,
+`ReclamationDeferred` retaining ownership and a non-reusable id, and a
+non-owning `GetOriginal<Fn>` view. Hosted CI run `50178168099` (`acd9cae`)
+passed all nine jobs (five presets, clang-format, clang-tidy, x86 rejection,
+unsupported-configuration rejection). Evidence:
+`docs/implementation/stage-reports/stage-5.md`. The exception-policy and
+deferred-reclamation-completion questions below remain open for Stage 6;
+they do not block this acceptance.
 
 1. **Removal is explicit, not destructor-driven.** `build()` reserves a
    registered `HookId`; it does not patch the target and does not reclaim

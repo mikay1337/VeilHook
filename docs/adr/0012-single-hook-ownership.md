@@ -1,10 +1,10 @@
 # ADR 0012 — Single-hook ownership and dispatch
 
-- Status: **Proposed**
+- Status: **Accepted**
 - Date: 2026-12-18
 - Last revised: 2026-12-18
 - Stage: 5–6
-- Owner approval: pending
+- Owner approval: approved (2026-12-18)
 
 ## Context
 
@@ -31,17 +31,22 @@ that is compatible with:
 
 - ADR-0005 (Accepted): a patch is a transaction; nothing is published before
   verification; rollback and indeterminate outcomes are distinct.
-- ADR-0008 (Proposed): trampolines and callback state are never freed while
+- ADR-0008 (Accepted): trampolines and callback state are never freed while
   in-flight execution can still reach them.
 - PRD §6.7 (HookId and lifecycle), §8 (single-hook dispatch and library
   copies), §10.3 (internal boundaries), and §11.2 (prohibitions).
 
-No hook, `HookBuilder`, registry, or dispatcher implementation exists yet
-(Stage 5 has not started). This ADR fixes behavioral requirements and leaves
-mechanism choices that need prototype evidence as open questions. It does not
-add public headers or implementation.
+Accepted by the owner on 2026-12-18, with Stage 5 signed off the same day.
+The Stage 5 subset (builder, `HookId` lifecycle, batch, `GetOriginal<Fn>`)
+is implemented in `include/VeilHook/Hook.hpp` and
+`src/hook/HookRegistry.{hpp,cpp}`. Hosted CI run `50178168099` (`acd9cae`)
+passed all nine jobs. Evidence:
+`docs/implementation/stage-reports/stage-5.md`. Mechanism choices needing
+prototype evidence (callback exception policy, deferred-reclamation
+completion, batch failing-`HookId` reporting) remain open for Stage 6; they
+do not block this acceptance.
 
-## Proposed decision
+## Decision
 
 ### 1. One registered owner per target address per runtime instance
 
@@ -250,7 +255,7 @@ Reservation and publication are distinct concerns.
   failures.
 - **ADR-0007 (Rejected):** same-address multihook is removed; the single-hook
   dispatcher has no handler chain, `call_next()`, ordering, or priority.
-- **ADR-0008 (Proposed):** in-flight execution and deferred reclamation are
+- **ADR-0008 (Accepted):** in-flight execution and deferred reclamation are
   authoritative; removal releases ownership only after the reclamation
   contract is satisfied, with `RemoveHook` reporting deferred outcomes.
 - **ADR-0009 (Rejected):** foreign-hook interoperability is removed.

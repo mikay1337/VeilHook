@@ -1,0 +1,317 @@
+# Stage 2 - x64 instruction decoding and analysis
+
+- Status: **implementation complete locally; owner review and hosted CI pending**
+- Date: 2026-12-17
+- Branch: `v2`
+- Scope: PRD §12 Stage 2 only. No relocation, trampoline construction, code
+  emission, patching or hooking work was started.
+
+This report records what was built, the commands that were run with their real
+exit statuses, and what is still unresolved. Every number below came from a run
+on the machine described in §2.
+
+---
+
+## 1. What Stage 2 required
+
+From PRD §12
+
+- A Zydis-backed decoder adapter behind an architecture-independent decoder
+  interface.
+- Instruction length, operand metadata and branch classification.
+- RIP-relative memory operand detection.
+- Instruction-boundary analysis.
+- Explicit unsupported-instruction classification (never silently copied).
+- A vcpkg manifest with pinned Zydis.
+- Tests: curated instruction corpus; prefix/REX/VEX/EVEX coverage as
+  applicable; relative branch/call cases; RIP-relative memory operands;
+  truncated/invalid byte streams; fuzz tests for decoder input handling.
+- Acceptance: the decoder never reads beyond supplied buffer bounds;
+  unsupported instructions are explicit, never silently copied; curated corpus
+  and fuzz tests pass.
+
+From ADR-0004 (`Proposed`; implementation contract followed, owner approval
+pending):
+
+- `InstructionSet` identifies the ISA/execution mode; `InstructionDecoder` is
+  the project-owned decoding abstraction; `DecoderBackend` a concrete
+  implementation; `ZydisDecoder` the Zydis-backed x64 backend.
+- Zydis is an implementation detail: upper layers never include `Zydis/Zydis.h`
+  or depend on Zydis types.
+- Explicit per-architecture/instruction-set selection: an architecture without
+  a backend fails with `UnsupportedArchitecture` (201) / `UnsupportedCapability`
+  (202), never routes to the x64 decoder.
+- Decoding operates on an explicitly bounded byte range, never reads beyond the
+  supplied buffer, never silently fetches process memory, and does not own
+  memory-query or protection policy.
+- Decode receives instruction-address context (buffer-start address) for
+  relative and RIP-relative interpretation.
+- Truncated input is `DecodeTruncated` (401); invalid input is `DecodeFailed`
+  (400); unsupported patterns are explicit (`UnsupportedInstruction` 204 or
+  `RelocationUnsupportedPattern` 404 as appropriate).
+- ADR-0004 adds no public API and no new error codes.
+
+From ADR-0011 (`Accepted`):
+
+- Capability bits `InstructionDecoding` (8) and `InstructionRelocation` (9);
+  advertise a capability only when implemented and tested. Stage 2 advertises
+  `InstructionDecoding` only on the supported Windows x64 configuration;
+  `InstructionRelocation` remains absent.
+
+---
+
+## 2. Environment
+
+| Item | Value |
+|---|---|
+| OS | Windows 10.0.26200 (Windows 11 25H2 class build) |
+| CPU | 12th Gen Intel Core i5-12400F |
+| CMake | 4.3.1-msvc1 |
+| Ninja | 1.13.1 |
+| MSVC | 19.52.37032.0 (VS 18 Insiders, toolset 14.52.37025) |
+| clang-cl | 22.1.3, target `x86_64-pc-windows-msvc` |
+| clang-format | 22.1.3 (pinned in `.pre-commit-config.yaml` and CI) |
+| clang-tidy | 22.1.3 local; CI pins 22.1.8 |
+| vcpkg | manifest mode, baseline `39e7b2243343cb39d153a759239dc6a9dfa1f705` |
+| Zydis | 4.1.1 port-version 1, dependency Zycore 1.5.1 |
+| Hosted CI | not yet run for Stage 2 |
+
+---
+
+## 3. Files changed
+
+### 3.1 New files
+
+| File | Purpose |
+|---|---|
+| `src/instruction/decoder/InstructionDecoder.hpp` | Internal architecture-independent decoder interface plus project-owned vocabulary: `InstructionSet`, `InstructionEncoding`, `OperandKind`, `OperandAccess`, `MemoryOperand`, `Operand`, `BranchKind`, `BranchRange`, `BranchInfo`, `UnsupportedReason`, `DecodedInstruction`, `InstructionBoundary`, `BoundaryAnalysis`, `InstructionDecoder`, `CreateInstructionDecoder`, `CreatePlatformInstructionDecoder`. No Zydis types or headers. |
+| `src/instruction/decoder/UnsupportedInstructionDecoder.hpp` | Explicit fallback backend for configurations without a compiled decoder: every operation fails with `UnsupportedCapability`. |
+| `src/instruction/decoder/PlatformDecoder.cpp` | Explicit per-instruction-set selection (`CreateInstructionDecoder`) and platform factory (`CreatePlatformInstructionDecoder`). Unknown/unsupported instruction sets return `UnsupportedArchitecture` (201) or `UnsupportedCapability` (202), never the x64 decoder. |
+| `src/platform/windows/x64/ZydisDecoder.hpp` | Zydis-backed x64 backend declaration (no Zydis headers). |
+| `src/platform/windows/x64/ZydisDecoder.cpp` | The only translation unit including Zydis headers. Bounded copy into a 15-byte local buffer, `ZydisDecoderDecodeFull` with the exact copy size, status mapping, translation to project vocabulary, branch/RIP-relative resolution, explicit unsupported classification, boundary loop. |
+| `tests/test_decoder.cpp` | Curated corpus, operand metadata, prefix/REX/VEX/EVEX encodings, relative branches/calls, RIP-relative operands, truncated/invalid input, bounds behavior (10 cases, 250 assertions). |
+| `tests/test_decoder_boundaries.cpp` | Instruction-boundary analysis: contiguous stream split, branch/RIP flags, trailing partial instruction, invalid interior bytes, explicit unsupported entries (5 cases, 55 assertions). |
+| `tests/test_decoder_unsupported.cpp` | Explicit unsupported classification for traps, loop branches, system transfers, I/O, far transfers, privileged and transactional forms; fallback backend capability failure (3 cases, 61 assertions). |
+| `tests/test_decoder_fuzz.cpp` | Deterministic seeded fuzz harness: 20,000 random bounded buffers, every truncated prefix of the curated corpus, 20,000 mutated corpus entries with guard/canary bytes, deterministic replay check; bounded iterations and replayable seed (4 cases, 471,545 assertions). |
+| `docs/implementation/stage-reports/stage-2.md` | This report. |
+
+### 3.2 Modified files
+
+| File | Change |
+|---|---|
+| `vcpkg.json` | Added `"zydis"` dependency (resolves to Zydis 4.1.1#1, Zycore 1.5.1 at the pinned baseline); updated the comment. |
+| `CMakeLists.txt` | `find_package(zydis CONFIG QUIET)` on the supported configuration with an explicit `FATAL_ERROR` when missing; links `Zydis::Zydis` PRIVATE; adds `PlatformDecoder.cpp` and conditionally `ZydisDecoder.cpp`. |
+| `cmake/VeilHookConfig.cmake.in` | `find_dependency(zydis CONFIG)` so installed static consumers resolve the private link dependency. |
+| `CMakePresets.json` | `msvc-x64-no-vcpkg` kept as a negative control with an updated description. |
+| `.github/workflows/windows.yml` | Updated the vcpkg setup comment (manifest now pins Zydis). |
+| `src/platform.cpp` | Advertises `Capability::InstructionDecoding` on the supported configuration; `InstructionRelocation` remains absent. |
+| `tests/test_platform.cpp` | Stage 2 capability test: six supported bits (five memory + decoding) on the supported configuration, none otherwise; relocation and hooking bits absent. |
+| `tests/CMakeLists.txt` | Registers the four new decoder test executables. |
+| `docs/architecture/platform-abstraction.md` | Stage 2 status, capability advertisement, decoder interface/fallback documented. |
+| `docs/architecture/overview.md` | Stage 2 scope/capability status. |
+| `docs/architecture/testing-strategy.md` | Preset note for `msvc-x64-no-vcpkg` and decoder test tags. |
+| `README.md` | Stage 2 status line and vcpkg/Zydis building note. |
+| `docs/implementation/roadmap.md` | Stage 2 checkboxes and evidence link. |
+| `docs/adr/0004-decoder-and-relocator.md` | Appended "Stage 2 implementation notes" only; status remains `Proposed`, owner approval pending. |
+
+---
+
+## 4. Design decisions
+
+1. **Interface placement.** `InstructionDecoder` and the project-owned vocabulary
+   live under `src/instruction/decoder/` and are not installed; the public
+   surface did not change. The Zydis backend lives under
+   `src/platform/windows/x64/`, matching the PRD §10.2 layout and the Stage 1
+   Win32 backend placement.
+2. **Zydis isolation.** Only `ZydisDecoder.cpp` includes `<Zydis/Zydis.h>`.
+   Headers carry project-owned types; register and mnemonic names are exposed as
+   `std::string_view` over Zydis's static string tables, and no Zydis enum or
+   struct is reachable from any header. A grep of `include/`, `src/` (headers),
+   and `tests/` for `Zydis|Zycore` in non-`.cpp` files returns nothing.
+3. **Bounded decoding.** The backend copies at most
+   `ZYDIS_MAX_INSTRUCTION_LENGTH` (15) bytes from the caller's span into a local
+   array and passes the exact copy size to `ZydisDecoderDecodeFull`. It never
+   passes a padded buffer or a pointer to process memory, so Zydis cannot read
+   past the supplied span. A defensive invariant rejects any reported length
+   that is zero, greater than the copied size, or greater than 15, failing with
+   `InternalInvariantViolated` rather than returning inconsistent metadata.
+4. **Status mapping.** `ZYDIS_STATUS_NO_MORE_DATA` maps to `DecodeTruncated`
+   (401); `ZYDIS_STATUS_INSTRUCTION_TOO_LONG` and every decoding error map to
+   `DecodeFailed` (400). Empty input maps to `DecodeTruncated`.
+5. **Instruction-set selection.** `CreateInstructionDecoder(InstructionSet)`
+   returns `UnsupportedArchitecture` (201) for `Unknown` and for any instruction
+   set with no backend (`X86`, `Arm64`, `Arm32`); it never falls back to the
+   x64 backend. `InstructionSet` stays internal in Stage 2; ADR-0004 §G leaves
+   the final set of values open. On non-Windows-x64 opt-in builds the factory
+   returns `UnsupportedInstructionDecoder`, whose operations fail with
+   `UnsupportedCapability` (202), and `platform::Capabilities()` advertises no
+   instruction capability.
+6. **Decoded metadata.** `DecodedInstruction` owns the raw bytes
+   (`std::array<std::byte, 15>`), length, address, mnemonic, encoding class
+   (`Legacy`/`Rex`/`Vex`/`Evex`/`Xop`/`Mvex`/`ThreeDNow`), visible operands up
+   to `kMaxInstructionOperands` (5) with kind, size, access flags,
+   register name, memory segment/base/index/scale/displacement, RIP-relative
+   flag and resolved absolute address, immediate value/relative/signed flags,
+   branch classification (kind, short/near/far range, relative, indirect,
+   resolved target), and the unsupported classification.
+7. **Relative and RIP-relative resolution.** The caller supplies the address of
+   `bytes[0]`; the backend uses `ZydisCalcAbsoluteAddress` for relative
+   immediates and RIP/EIP-relative memory operands, which wraps on the 64-bit
+   address space rather than overflowing. Non-relative branches with
+   register/memory operands are marked `indirect`.
+8. **Unsupported classification.** Decoding still succeeds structurally for
+   instructions outside the relocation-safe subset, but they carry
+   `supported == false` and a specific `UnsupportedReason`: `Trap` (UD0/UD1/UD2),
+   `LoopBranch` (LOOP/LOOPE/LOOPNE/JRCXZ/JECXZ/JCXZ), `Transactional`
+   (XBEGIN/XEND/XABORT), `SystemTransfer` (interrupt/IRET/SYSCALL/SYSRET
+   categories), `Io` (IN/OUT and string forms), `FarTransfer` (far branch range,
+   far returns, pointer operands), `Privileged` (`ZYDIS_ATTRIB_IS_PRIVILEGED`),
+   `UnsupportedEncoding` (3DNow!/XOP/MVEX), and `UnknownInstruction`. Stage 3
+   may additionally classify relocation-specific patterns; Stage 3 owns the
+   exact relocation rule set.
+9. **Boundary analysis.** `AnalyzeBoundaries` repeatedly decodes at the current
+   offset within the supplied span and records each boundary's address, offset,
+   length, branch kind, RIP-relative flag and unsupported classification. A
+   trailing partial instruction fails with `DecodeTruncated` and an invalid
+   encoding with `DecodeFailed`; no boundary is invented, and unsupported
+   instructions remain explicit entries rather than being omitted.
+10. **Fallback and capability advertisement.** `UnsupportedInstructionDecoder`
+    is the compile-time fallback for opt-in unsupported configurations, not a
+    runtime placeholder. `Capability::InstructionDecoding` is advertised only
+    where the Zydis backend is compiled and tested.
+11. **vcpkg dependency.** Zydis 4.1.1#1 and Zycore 1.5.1 come from the pinned
+    baseline in manifest mode. `Zydis::Zydis` is linked PRIVATE; the installed
+    export needs `find_dependency(zydis CONFIG)` so static consumers link, while
+    no Zydis header or type appears in the installed public surface. The
+    vcpkg x64-windows triplet builds Zydis as a DLL, so the build app-localizes
+    `Zydis.dll` next to test executables (observed during linking); the shared
+    test executables also run with it. A no-vcpkg configure fails at configure
+    time with an explicit message instead of silently building without a
+    decoder.
+
+---
+
+## 5. Verification matrix
+
+### 5.1 Build and test presets
+
+For each preset: `cmake --preset <p>`, `cmake --build --preset <p>`,
+`ctest --preset <p>`.
+
+| Preset | Configure | Build | Test | Result |
+|---|---|---|---|---|
+| `msvc-x64-debug` | 0 | 0 | 0 | 100% tests passed, 0 failed of 10 |
+| `msvc-x64-release` | 0 | 0 | 0 | 100% tests passed, 0 failed of 10 |
+| `msvc-x64-shared` | 0 | 0 | 0 | 100% tests passed, 0 failed of 11 |
+| `clang-cl-x64-debug` | 0 | 0 | 0 | 100% tests passed, 0 failed of 10 |
+| `msvc-x64-asan` | 0 | 0 | 0 | 100% tests passed, 0 failed of 10 |
+| `msvc-x64-no-vcpkg` | 1 (expected) | n/a | n/a | Fails at configure with the explicit Stage 2 Zydis message (§5.4) |
+
+`msvc-x64-shared` runs an eleventh executable because `test_export` is built
+only there. The shared build also verified that
+`CreateInstructionDecoder`/`CreatePlatformInstructionDecoder` are exported
+(`VEILHOOK_API`), which the static build alone would not catch.
+
+### 5.2 Decoder test details (debug preset)
+
+| Executable | Cases | Assertions | Result |
+|---|---|---|---|
+| `veilhook_test_decoder` | 10 | 250 | pass |
+| `veilhook_test_decoder_boundaries` | 5 | 55 | pass |
+| `veilhook_test_decoder_unsupported` | 3 | 61 | pass |
+| `veilhook_test_decoder_fuzz` | 4 | 471,545 | pass |
+| `veilhook_test_platform` | 8 | 52 | pass |
+
+Corpus coverage: plain ALU/stack/NOP/`endbr64`/`imul`/SIB addressing; legacy
+prefixes (`66`/`67`/segment/`F2`/`F3`); REX.W/R/X/B; VEX (`vaddps`, `vzeroupper`);
+EVEX (`vaddps zmm0, zmm1, zmm2` with mask register operand); relative short and
+near jumps, conditional jumps and calls (positive and negative displacements,
+resolved targets); indirect calls; RIP-relative loads and stores with positive
+and negative displacements and resolved absolute addresses; truncated empty,
+prefix-only, partial displacement, partial immediate, partial VEX and partial
+EVEX; invalid 3DNow!/VEX/EVEX sequences and >15-byte prefix runs; bounds test
+showing a complete trailing byte is not used when only a truncated span is
+supplied.
+
+### 5.3 Fuzz harness
+
+The fuzz harness is deterministic, bounded and replayable (PRD §13.3): fixed
+seeds (`0x9E3779B97F4A7C15` and derived), 20,000 random buffers of length 0–32,
+20,000 mutated corpus buffers with 0–2 byte mutations, every truncated prefix
+of 22 curated encodings, and a 2,000-iteration replay-determinism check. Every
+buffer is placed between 8-byte canary regions (`0xA5`) that are checked after
+each decode; each successful decode is checked for length within the span and
+the 15-byte maximum, matching raw bytes, and bounded operand count; each
+failure must be `DecodeFailed` or `DecodeTruncated`; boundary analysis must
+either cover the exact span or fail with a decode error. The harness also ran
+under the ASan preset with no sanitizer findings.
+
+### 5.4 Negative control and install
+
+- `cmake --preset msvc-x64-no-vcpkg` exits 1 at configure with the intentional
+  `FATAL_ERROR` naming Zydis/vcpkg and stating that the preset is no longer
+  supported. No placeholder library is produced.
+- `cmake --install out/build/msvc-x64-debug --prefix out/install/msvc-x64-debug`
+  exits 0; the installed export references `Zydis::Zydis` only as a
+  `$<LINK_ONLY:...>` private dependency and the installed config calls
+  `find_dependency(zydis CONFIG)`.
+
+### 5.5 Format and static analysis
+
+- `clang-format 22.1.3 --style=file --dry-run --Werror` over the repository
+  format set (`*.cpp`, `*.hpp`, `*.json` under `include`, `src`, `tests`,
+  `cmake`, plus `CMakePresets.json` and `vcpkg.json`): exit 0.
+- `clang-tidy 22.1.3 -p out/build/msvc-x64-debug` over all `src`/`tests` `.cpp`
+  files except `test_export.cpp`, with the CI
+  `-header-filter=.*[\\/](include|src|tests)[\\/].*`: exit 0. Issues found and
+  fixed during Stage 2: `modernize-use-nodiscard` on `Mode()` overrides and
+  `modernize-use-designated-initializers` on the test case tables.
+- Not re-run in Stage 2: clang-tidy 22.1.8 (CI pin), toolset 14.44 validation,
+  and hosted CI. These remain to be run before sign-off.
+
+---
+
+## 6. Risks and open items
+
+| Id | Item | Status | Impact | Mitigation / next step |
+|---|---|---|---|---|
+| S1 | ADR-0004 is `Proposed`; owner approval pending. | Open | Stage 2 implemented against a proposed contract. | Owner review; ADR-0004 notes appended (§8), status unchanged. |
+| S2 | Hosted CI has not run for Stage 2. | Open | Local green does not yet match hosted `windows-2022`. | Push Stage 2 and run the workflow; vcpkg installs Zydis from the pinned baseline. |
+| S3 | `Zydis.dll` is app-localized by vcpkg for the dynamic x64-windows triplet. | Open (build/distribution) | Installed static consumers need Zydis (and its DLL at runtime) alongside. | The CMake export calls `find_dependency(zydis CONFIG)`. Decide whether a future stage pins a static triplet for release packaging; no public API impact. |
+| S4 | Unsupported-instruction subset is a Stage 2 baseline, not the final relocation rule set. | Open (Stage 3) | Stage 3 may reclassify some forms as relocatable or reject additional patterns. | Stage 3 owns the exact relocation rule set (ADR-0004 §G). |
+| S5 | `InstructionSet` values are internal and not yet allocated publicly (ADR-0004 §G, ADR-0011 §1). | Open | Public enumeration may change when a second backend appears. | Keep internal until another instruction set or public API requires it. |
+| S6 | `UnsupportedInstructionDecoder` is not exercised by the normal Windows x64 builds (both factories construct the Zydis backend). | Open (coverage) | The fallback path is compiled and unit-tested directly in `test_decoder_unsupported.cpp` but is not the platform factory result on the supported configuration. | The unit test instantiates it directly and checks both operations fail with `UnsupportedCapability`; gate jobs exercise opt-in configure paths. |
+| S7 | Fuzz harness is in-repo seeded PRNG, not libFuzzer. | Accepted (owner decision) | Coverage is deterministic and bounded rather than coverage-guided. | Runs in CTest on MSVC, clang-cl and ASan; a libFuzzer target can be added later without changing the decoder contract. |
+
+---
+
+## 7. Explicitly not done
+
+- No relocation, trampoline construction, branch rewriting, code emission,
+  validation-before-publication, allocation of trampolines, patching, thread
+  coordination, registry, callback, breakpoint, foreign adapter or hook API.
+- `Capability::InstructionRelocation` (bit 9) is not advertised.
+- No public header changes and no installed decoder header; all decoder types
+  remain internal under `src/`.
+- No `Zydis/Zydis.h` include outside `src/platform/windows/x64/ZydisDecoder.cpp`.
+- No ARM64/x86/ARM32 decoder is claimed; requesting those instruction sets fails
+  explicitly.
+- Stage 2 was not pushed to `origin/v2`; hosted CI is pending owner review.
+
+---
+
+## 8. Recommendation
+
+Stage 2 satisfies the PRD §12 checklist and acceptance criteria locally across
+all five vcpkg presets (debug, release, shared, clang-cl, ASan) with format and
+tidy clean, the no-vcpkg preset failing explicitly as intended, install green,
+and the fuzz harness passing under ASan. `msvc-x64-no-vcpkg`, toolset-14.44
+validation, clang-tidy 22.1.8 and hosted CI remain to be confirmed before owner
+sign-off. Stage 3 (x64 relocation and trampoline construction) should not begin
+until the owner reviews this report and accepts ADR-0004 or records an exception.
+
+---
+
+## 9. Owner review and Stage 2 sign-off
+
+Pending.

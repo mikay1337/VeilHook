@@ -1,6 +1,6 @@
 # VeilHook — Testing Strategy
 
-Status: **Proposed** (Stage 0)
+Status: **Proposed** (Stage 2)
 Owner approval: pending
 
 What is tested, at which layer, and what counts as evidence. PRD §13 is the
@@ -59,15 +59,18 @@ Stage 0 verifications of this kind (recorded in the Stage 0 report):
 
 - File: `test_<area>.cpp`.
 - Snitch test case tags match the area: `[error]`, `[platform]`, `[version]`,
-  `[export]`, `[compile-time]`.
+  `[export]`, `[compile-time]`, `[decoder]` (with `[corpus]`, `[encoding]`,
+  `[branch]`, `[rip-relative]`, `[boundaries]`, `[unsupported]`, `[fuzz]`,
+  `[truncated]`, `[invalid]` sub-tags).
 - Tags allow focused runs: `veilhook_test_error.exe "[platform]"`.
 
-## 5. What is not covered in Stage 0
+## 5. What is not covered
 
-Stage 0 has no hooking code, so there are no integration, stress, fuzz or
-failure-injection tests yet. Their absence is expected and must not be cited as
-evidence for any hook feature. Each later stage adds its layer and records the
-result in its stage report.
+Stage 2 adds decoder unit/fuzz tests (see `stage-2.md` for the run counts) but
+there is still no hooking code, so there are no integration or hook-lifecycle
+stress tests yet. Their absence is expected and must not be cited as evidence
+for any hook feature. Each later stage adds its layer and records the result in
+its stage report.
 
 ## 6. CI as evidence
 
@@ -79,7 +82,9 @@ set is:
 - `msvc-x64-shared` — exercises the export/import path.
 - `clang-cl-x64-debug` — MSVC ABI, LLVM frontend.
 - `msvc-x64-asan` — address sanitizer.
-- `msvc-x64-no-vcpkg` — the same build without the vcpkg toolchain.
+- `msvc-x64-no-vcpkg` — kept as a negative control since Stage 2: configuring
+  without the vcpkg toolchain must fail with an explicit message because Zydis
+  comes from the manifest.
 
 Plus non-build jobs: `clang-format`, `clang-tidy`, and two gate jobs
 (`gate`, `gate-x86`) that assert unsupported configurations are *rejected* and

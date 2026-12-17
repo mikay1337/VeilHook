@@ -76,18 +76,24 @@ criteria verified locally and on hosted CI (run `49970846478`, `v2` @ `ae8e938`,
 
 ## Stage 2 — x64 instruction decoding and analysis
 
-- [ ] Zydis adapter behind an architecture-independent decoder interface
-- [ ] Instruction length, operand metadata, branch classification
-- [ ] RIP-relative operand detection
-- [ ] Instruction-boundary analysis
-- [ ] Explicit unsupported-instruction classification
-- [ ] vcpkg manifest with pinned Zydis
+Status: `[~]` implementation complete locally, owner review and hosted CI
+pending (2026-12-17). All local preset, format, tidy, install and ASan checks
+pass; ADR-0004 is still `Proposed`.
+
+- [x] Zydis adapter behind an architecture-independent decoder interface
+- [x] Instruction length, operand metadata, branch classification
+- [x] RIP-relative operand detection
+- [x] Instruction-boundary analysis
+- [x] Explicit unsupported-instruction classification
+- [x] vcpkg manifest with pinned Zydis
 
 **Acceptance criteria**
 
-- [ ] Decoder never reads beyond supplied buffer bounds.
-- [ ] Unsupported instructions are explicit, never silently copied.
-- [ ] Curated corpus and fuzz tests pass.
+- [x] Decoder never reads beyond supplied buffer bounds.
+- [x] Unsupported instructions are explicit, never silently copied.
+- [x] Curated corpus and fuzz tests pass.
+
+**Evidence:** [`docs/implementation/stage-reports/stage-2.md`](stage-reports/stage-2.md)
 
 ---
 

@@ -1,10 +1,10 @@
 {
   "$comment": [
-    "Stage 0 has no third-party runtime dependency: Snitch is fetched by",
-    "cmake/snitch.cmake (test-only), and Zydis/AsmJit arrive in Stage 2 and",
-    "Stage 8. The manifest and its pinned baseline exist now so that adding a",
-    "dependency is a one-line diff with a reproducible resolution, instead of",
-    "an unpinned FetchContent that can change underneath the build.",
+    "Stage 2 adds Zydis (x86/x64 decoding only) as the first runtime",
+    "dependency. The pinned baseline resolves the validated port version",
+    "instead of an unpinned FetchContent that can change underneath the build.",
+    "Snitch is test-only and fetched by cmake/snitch.cmake; AsmJit is planned",
+    "for Stage 8.",
     "PRD §10.4 mandates manifest mode; the pinned baseline records the exact",
     "port-version resolution that was validated."
   ],
@@ -12,5 +12,7 @@
   "version": "0.1.0",
   "description": "Modern C++23 in-process hooking library",
   "builtin-baseline": "39e7b2243343cb39d153a759239dc6a9dfa1f705",
-  "dependencies": []
+  "dependencies": [
+    "zydis"
+  ]
 }

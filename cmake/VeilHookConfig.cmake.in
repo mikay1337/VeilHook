@@ -1,5 +1,12 @@
 @PACKAGE_INIT@
 
+include(CMakeFindDependencyMacro)
+
+# Stage 2 links the Zydis decoder PRIVATE to the library; static consumers still
+# need the imported target to resolve at link time. Zydis is an internal
+# implementation detail and never appears in VeilHook's public headers.
+find_dependency(zydis CONFIG)
+
 include("${CMAKE_CURRENT_LIST_DIR}/VeilHookTargets.cmake")
 
 check_required_components(VeilHook)

@@ -15,6 +15,10 @@ endif()
 
 set(VEILHOOK_TEST_SOURCES
     test_compile_time.cpp
+    test_decoder.cpp
+    test_decoder_boundaries.cpp
+    test_decoder_fuzz.cpp
+    test_decoder_unsupported.cpp
     test_error.cpp
     test_memory.cpp
     test_memory_fake.cpp

@@ -1,6 +1,6 @@
 # VeilHook — Architecture Overview
 
-Status: Proposed (Stage 1)
+Status: Proposed (Stage 2)
 Owner review: pending
 
 This document describes the architecture that the Windows x64 implementation
@@ -13,7 +13,7 @@ and the PRD disagree, the PRD wins and this document is wrong.
 
 ## 1. Scope
 
-Implemented today (Stage 1):
+Implemented today (Stage 2):
 
 - Build system, toolchain and platform gating.
 - Public error model (`VeilHook::Error`, `VeilHook::Result`).
@@ -24,21 +24,27 @@ Implemented today (Stage 1):
   validation, protection change/restoration with `ProtectionGuard`, executable
   allocation with move-only `Allocation`, near-allocation, instruction-cache
   maintenance, and the Windows x64 backend behind the interface.
+- Internal instruction layer (`src/instruction/decoder/InstructionDecoder.hpp`):
+  architecture-independent decoder interface, project-owned instruction and
+  operand metadata, branch classification, RIP-relative detection, instruction
+  boundary analysis, explicit unsupported-instruction classification, and the
+  Zydis-backed x64 backend behind the interface.
 
 Not implemented today, and therefore not advertised:
 
-- Instruction decoding, relocation, trampolines, code emission.
+- Relocation, trampolines, code emission.
 - Patch transactions and thread coordination.
 - Any hook API, breakpoint API, register context, or foreign-hook adapter.
 
 On the supported Windows x64 configuration
-`VeilHook::platform::Capabilities()` advertises only the five implemented
-memory capabilities (`QueryMemory`, `ChangeProtection`,
-`ExecutableAllocation`, `NearAllocation`, `FlushInstructionCache`); every
-hooking capability is absent. On opt-in unsupported configurations it returns
-`Capability::None` and the memory factory returns a backend whose operations
-fail with `UnsupportedCapability`. A caller that asks "can this build hook?"
-therefore still receives "no" rather than a stub that appears functional.
+`VeilHook::platform::Capabilities()` advertises the five implemented memory
+capabilities (`QueryMemory`, `ChangeProtection`, `ExecutableAllocation`,
+`NearAllocation`, `FlushInstructionCache`) and `InstructionDecoding`; every
+relocation and hooking capability is absent. On opt-in unsupported
+configurations it returns `Capability::None` and the memory and decoder
+factories return backends whose operations fail with `UnsupportedCapability`. A
+caller that asks "can this build hook?" therefore still receives "no" rather
+than a stub that appears functional.
 
 ## 2. Layering
 
@@ -53,7 +59,7 @@ VeilHook.hpp            umbrella: curated public headers only
         │
    codegen / trampoline (Stage 3) relocation, trampoline construction
         │
-   instruction          (Stage 2) decoder interface, instruction metadata
+   instruction          (Stage 2) decoder interface, instruction metadata (implemented)
         │
    memory               (Stage 1) query, protect, allocate, cache maintenance
         │

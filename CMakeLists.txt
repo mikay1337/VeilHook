@@ -77,10 +77,37 @@ include(cmake/toolchain.cmake)
 include(cmake/warnings.cmake)
 
 #==============================================================================
+# Dependencies
+#
+# Zydis is the Stage 2 x86/x64 decoder backend (PRD §10.4, ADR-0004). It is
+# linked PRIVATE to the library target and included only by the backend
+# translation unit, so Zydis headers and types never become part of the public
+# or internal project interface (ADR-0004 §A.2).
+#
+# The dependency comes from the vcpkg manifest. Configuring without vcpkg
+# (for example the msvc-x64-no-vcpkg preset) cannot build Stage 2 and fails
+# here with an explicit message instead of producing a placeholder decoder.
+#==============================================================================
+if (VEILHOOK_SUPPORTED_CONFIGURATION)
+    find_package(zydis CONFIG QUIET)
+    if (NOT zydis_FOUND)
+        message(FATAL_ERROR
+            "VeilHook Stage 2 requires the Zydis decoder from the vcpkg "
+            "manifest, but the zydis CMake package was not found.\n"
+            "Configure with the vcpkg toolchain (cmake --preset "
+            "msvc-x64-debug and the other vcpkg presets) or point "
+            "CMAKE_PREFIX_PATH at a Zydis 4.1.1 installation.\n"
+            "Stage 2 no longer supports the msvc-x64-no-vcpkg preset: it "
+            "cannot silently fall back to a placeholder decoder.")
+    endif()
+endif()
+
+#==============================================================================
 # Library target
 #==============================================================================
 set(VEILHOOK_SOURCES
     src/error.cpp
+    src/instruction/decoder/PlatformDecoder.cpp
     src/memory/PlatformMemory.cpp
     src/platform.cpp
     src/version.cpp
@@ -89,8 +116,12 @@ set(VEILHOOK_SOURCES
 # The Win32 memory backend is only compiled for the supported configuration.
 # Other opt-in configurations get UnsupportedMemoryOperations from
 # PlatformMemory.cpp instead of an unused backend that appears implemented.
+# The Zydis decoder backend follows the same rule: opt-in configurations get
+# UnsupportedInstructionDecoder from PlatformDecoder.cpp.
 if (VEILHOOK_SUPPORTED_CONFIGURATION)
-    list(APPEND VEILHOOK_SOURCES src/platform/windows/Win32Memory.cpp)
+    list(APPEND VEILHOOK_SOURCES
+        src/platform/windows/Win32Memory.cpp
+        src/platform/windows/x64/ZydisDecoder.cpp)
 endif()
 
 set(VEILHOOK_PUBLIC_HEADERS
@@ -130,6 +161,10 @@ target_compile_features(VeilHook PUBLIC cxx_std_23)
 target_link_libraries(VeilHook
     PUBLIC  VeilHook::config VeilHook::sanitizers
     PRIVATE VeilHook::cxx_flags VeilHook::warnings)
+
+if (VEILHOOK_SUPPORTED_CONFIGURATION)
+    target_link_libraries(VeilHook PRIVATE Zydis::Zydis)
+endif()
 
 #==============================================================================
 # Header self-containment checks

@@ -1,6 +1,6 @@
 # VeilHook — Platform Abstraction
 
-Status: **Proposed** (Stage 1)
+Status: **Proposed** (Stage 2)
 Owner approval: pending
 
 How VeilHook separates "what the OS and CPU can do" from "what the library does
@@ -25,13 +25,14 @@ two, resolved by `detail::DetectAbi()`; a pairing with no defined ABI is
 ## 2. Backend interfaces
 
 Each of these becomes an internal interface in the stage shown. Stage 1 ships
-`MemoryOperations` internally under `src/memory/` (not an installed public
-header); the remaining interfaces are still planned.
+`MemoryOperations` internally under `src/memory/` and Stage 2 ships
+`InstructionDecoder` internally under `src/instruction/decoder/` (neither is an
+installed public header); the remaining interfaces are still planned.
 
 | Interface | Stage | Responsibility | Must not |
 |---|---|---|---|
 | `MemoryOperations` | 1 (implemented) | query, read/write, protect/restore, allocate, near-allocate, flush, release | know about hooks or decoders |
-| `InstructionDecoder` | 2 | decode, classify, report operand metadata | change page protection |
+| `InstructionDecoder` | 2 (implemented) | decode, classify, report operand metadata | change page protection; expose Zydis types |
 | `CodeEmitter` | 3, 8 | emit instructions for a target | write to target memory |
 | `ThreadCoordinator` | 4 | enumerate, suspend/resume, quiesce | decide patch strategy |
 | `ExceptionBackend` | 10 | trap handling for breakpoints | swallow unrelated exceptions |
@@ -51,11 +52,12 @@ A backend reports what it actually implements:
 auto Capabilities() noexcept -> Capability;   // bitmask
 ```
 
-- Stage 0 returned `Capability::None`. Stage 1 returns the five implemented
+- Stage 0 returned `Capability::None`. Stage 1 returned the five implemented
   memory capabilities (`QueryMemory`, `ChangeProtection`,
   `ExecutableAllocation`, `NearAllocation`, `FlushInstructionCache`) on the
-  supported Windows x64 configuration, and `Capability::None` on opt-in
-  unsupported configurations.
+  supported Windows x64 configuration. Stage 2 adds `InstructionDecoding` on
+  the same supported configuration (`InstructionRelocation` is still absent),
+  and returns `Capability::None` on opt-in unsupported configurations.
 - Capability bits are grouped (memory 0–7, instructions 8–15, patching 16–23,
   interception 24–31, 32–39 reserved, interoperability 40–41, 42–63 reserved) so
   a new feature lands inside its group without renumbering.
@@ -75,9 +77,14 @@ Concretely:
   absent from the capability mask and memory calls fail with
   `UnsupportedCapability`. Stage 1 provides the explicit
   `UnsupportedMemoryOperations` backend for opt-in unsupported configurations.
+- No decoder backend on a configuration means `InstructionDecoding` is absent
+  and the decoder factory returns the explicit `UnsupportedInstructionDecoder`
+  whose operations fail with `UnsupportedCapability`.
 - No ARM64 backend means ARM64 code cannot reach an x64 decoder; the decoder
-  interface is selected per architecture, and an unknown pairing fails at build
-  or configure time.
+  interface is selected per instruction set, and requesting an instruction set
+  with no backend (`X86`, `Arm64`, `Arm32`, `Unknown`) fails with
+  `UnsupportedArchitecture` (201) or `UnsupportedCapability` (202) rather than
+  routing to the x64 decoder.
 
 ## 5. Compile-time versus configure-time gating
 
@@ -114,6 +121,18 @@ layer (`MemoryOperations`, `ProtectionGuard`, `Allocation`, the Win32 x64
 backend, and the explicit `UnsupportedMemoryOperations` fallback). Capability
 reporting advertises the five memory bits only on the supported configuration.
 
-Not implemented: the remaining interfaces in §2 (`InstructionDecoder`,
-`CodeEmitter`, `ThreadCoordinator`, `ExceptionBackend`, `RegisterContext`) and
-any hooking/patching layer.
+## 8. Stage 2 status
+
+Implemented: the internal Stage 2 instruction layer under
+`src/instruction/decoder/`: the architecture-independent `InstructionDecoder`
+interface and project-owned metadata vocabulary, the Zydis-backed x64 backend
+(`src/platform/windows/x64/ZydisDecoder.cpp`, the only file including Zydis
+headers), bounded decoding, branch and RIP-relative classification, instruction
+boundary analysis, explicit unsupported-instruction classification, and the
+explicit `UnsupportedInstructionDecoder` fallback. `platform::Capabilities()`
+advertises the five memory bits and `InstructionDecoding` only on the supported
+configuration. Zydis 4.1.1 is resolved from the vcpkg manifest.
+
+Not implemented: the remaining interfaces in §2 (`CodeEmitter`,
+`ThreadCoordinator`, `ExceptionBackend`, `RegisterContext`), relocation and
+trampolines, and any hooking/patching layer.

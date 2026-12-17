@@ -8,9 +8,10 @@ namespace VeilHook::platform
 namespace
 {
 
-// The compiled backend declares its capabilities here. Stage 1 ships the
-// Windows x64 memory backend, so the five memory capabilities are advertised
-// only on the supported configuration. Instruction, patching, interception and
+// The compiled backend declares its capabilities here. Stage 2 ships the
+// Windows x64 memory backend and the Zydis-backed x64 decoder, so the five
+// memory capabilities and InstructionDecoding are advertised only on the
+// supported configuration. Relocation, patching, interception and
 // interoperability capabilities are still absent (PRD §10.3: unsupported
 // functionality returns capability errors instead of placeholder code).
 //
@@ -22,7 +23,7 @@ namespace
   {
     return Capability::QueryMemory | Capability::ChangeProtection |
            Capability::ExecutableAllocation | Capability::NearAllocation |
-           Capability::FlushInstructionCache;
+           Capability::FlushInstructionCache | Capability::InstructionDecoding;
   }
   else
   {

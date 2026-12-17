@@ -253,3 +253,59 @@ relocator, and `MemoryOperations`; thread coordination stays outside
   (ADR-0011 §3) must only be advertised once the corresponding decoder and
   relocation functionality is implemented and tested; Stage 0 advertises
   `Capability::None` and this ADR does not change that.
+
+---
+
+## Stage 2 implementation notes (2026-12-17)
+
+Appended during Stage 2 implementation; status remains `Proposed` and owner
+approval remains pending. These notes record how the Stage 2 implementation
+resolved or bounded the open questions above; Stage 3 relocation work is not
+started.
+
+1. **Source placement.** The project-owned interface and vocabulary live
+   internally in `src/instruction/decoder/InstructionDecoder.hpp` (not
+   installed): `InstructionSet`, `InstructionEncoding`, `OperandKind`,
+   `OperandAccess`, `MemoryOperand`, `Operand`, `BranchKind`, `BranchRange`,
+   `BranchInfo`, `UnsupportedReason`, `DecodedInstruction`,
+   `InstructionBoundary`, `BoundaryAnalysis`, `InstructionDecoder` and the
+   selection factories `CreateInstructionDecoder(InstructionSet)` and
+   `CreatePlatformInstructionDecoder()`. The Zydis-backed x64 backend lives in
+   `src/platform/windows/x64/ZydisDecoder.hpp`/`.cpp`; the `.cpp` is the only
+   file including Zydis headers. The explicit fallback
+   `UnsupportedInstructionDecoder` fails every operation with
+   `UnsupportedCapability`.
+2. **Instruction-set values.** Stage 2 allocates internal values `Unknown`,
+   `X64`, `X86`, `Arm64`, `Arm32`. Only `X64` has a backend. `Unknown` and any
+   instruction set without a backend return `UnsupportedArchitecture` (201);
+   an opt-in build without the compiled backend returns a decoder whose
+   operations fail with `UnsupportedCapability` (202). No architecture falls
+   back to the x64 decoder. Public allocation of an instruction-set enum is
+   still deferred.
+3. **Bounded decoding and status mapping.** The backend copies at most 15 bytes
+   into a local buffer and passes the exact copy size; `ZYDIS_STATUS_NO_MORE_DATA`
+   maps to `DecodeTruncated` (401), `ZYDIS_STATUS_INSTRUCTION_TOO_LONG` and all
+   other decoding errors map to `DecodeFailed` (400). A defensive invariant
+   rejects any length outside the supplied bytes or 15. Boundary analysis
+   decodes within the supplied span only and fails explicitly on a trailing
+   partial or invalid instruction; unsupported instructions remain explicit
+   boundary entries.
+4. **Relative and RIP-relative interpretation.** `Decode(bytes, address)` takes
+   the address of `bytes[0]`; relative immediates and RIP/EIP-relative memory
+   operands resolve through Zydis absolute-address calculation and wrap on the
+   64-bit address space.
+5. **Unsupported vocabulary.** Stage 2 records explicit reasons `Trap`,
+   `LoopBranch`, `Transactional`, `SystemTransfer`, `Io`, `FarTransfer`,
+   `Privileged`, `UnsupportedEncoding`, `UnknownInstruction`; supported
+   instructions carry `supported == true` and `UnsupportedReason::None`. Stage 3
+   owns the final relocation-safe rule set; unsupported instructions are never
+   classified as supported by default.
+6. **Capability advertisement.** `Capability::InstructionDecoding` (bit 8) is
+   advertised on the supported Windows x64 configuration; bit 9 remains absent
+   until Stage 3. `InstructionSet` as a public type is still open.
+7. **Tests and evidence.** Curated corpus, prefix/REX/VEX/EVEX, relative
+   branch/call cases, RIP-relative operands, truncated/invalid input, boundary
+   analysis, unsupported classification, fallback capability failure, and a
+   deterministic seeded fuzz harness (bounded iterations, replayable seed,
+   canary guard buffers) are recorded in
+   `docs/implementation/stage-reports/stage-2.md`.

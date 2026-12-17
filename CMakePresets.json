@@ -72,7 +72,7 @@
     {
       "name": "msvc-x64-no-vcpkg",
       "displayName": "MSVC x64 Debug (no vcpkg)",
-      "description": "Fallback for machines without VCPKG_ROOT. Stage 0 has no runtime dependency, so the build is identical; this preset exists to make that explicit rather than implicit.",
+      "description": "Negative control kept to prove that Stage 2 (which requires Zydis from the vcpkg manifest) fails clearly without the vcpkg toolchain; it cannot build from Stage 2 onward.",
       "inherits": "msvc-x64-debug",
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": ""

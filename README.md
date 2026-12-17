@@ -11,14 +11,19 @@
 
 Modern C++23, in-process function and execution-flow hooking library.
 
-**Status: Stage 1 — memory primitives only.** VeilHook does not hook anything
-yet, on purpose. Stage 1 adds the internal memory layer behind platform
-interfaces: query, read/write validation, protection change and RAII restoration,
-executable allocation, near-allocation, and instruction-cache maintenance for
-Windows x64. No instruction decoding, relocation, patching or hooking code
-exists. On the supported Windows x64 configuration
-`VeilHook::platform::Capabilities()` advertises only the five implemented memory
-capabilities; no hooking capability is advertised.
+**Status: Stage 2 — x64 instruction decoding and analysis.** VeilHook does not
+hook anything yet, on purpose. Stage 1 added the internal memory layer behind
+platform interfaces (query, read/write validation, protection change and RAII
+restoration, executable allocation, near-allocation, instruction-cache
+maintenance). Stage 2 adds the internal instruction layer behind an
+architecture-independent decoder interface: the Zydis-backed Windows x64 decoder
+(pinned in the vcpkg manifest), instruction length and operand metadata, branch
+classification, RIP-relative operand detection, instruction-boundary analysis,
+and explicit unsupported-instruction classification. No relocation, trampoline,
+patching or hooking code exists. On the supported Windows x64 configuration
+`VeilHook::platform::Capabilities()` advertises the five implemented memory
+capabilities and `InstructionDecoding`; no relocation or hooking capability is
+advertised.
 
 ## Supported configuration
 
@@ -42,16 +47,17 @@ ctest --preset msvc-x64-debug
 ```
 
 Presets: `msvc-x64-debug`, `msvc-x64-release`, `msvc-x64-shared`,
-`clang-cl-x64-debug`, `msvc-x64-asan`, `msvc-x64-no-vcpkg`. Each must be run
-from a developer environment (`vcvars64.bat`) because they use Ninja with the
-MSVC toolset.
+`clang-cl-x64-debug`, `msvc-x64-asan`, plus the `msvc-x64-no-vcpkg` negative
+control. Each must be run from a developer environment (`vcvars64.bat`) because
+they use Ninja with the MSVC toolset.
 
 The configure presets set `CMAKE_TOOLCHAIN_FILE` from `VCPKG_ROOT` and therefore
-run in vcpkg manifest mode, reading [`vcpkg.json`](vcpkg.json). The manifest
-currently declares no dependencies — Stage 0 has no third-party *runtime*
-dependency — so this validates the plumbing and pins the baseline that Stage 2
-will resolve Zydis against. `msvc-x64-no-vcpkg` is the same build with the
-toolchain left unset, for machines without vcpkg.
+run in vcpkg manifest mode, reading [`vcpkg.json`](vcpkg.json). Since Stage 2
+the manifest pins Zydis (x86/x64 decoding only, linked PRIVATE and never exposed
+through public headers) through the baseline. `msvc-x64-no-vcpkg` leaves the
+toolchain unset and is expected to fail at configure time with an explicit
+message: Stage 2 has no decoder without Zydis and does not fall back to a
+placeholder.
 
 ## Documentation
 

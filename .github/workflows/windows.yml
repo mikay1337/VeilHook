@@ -56,9 +56,9 @@ jobs:
         uses: seanmiddleditch/gha-setup-ninja@v5
 
       # The presets pass VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake as the
-      # toolchain, so manifest mode runs on every configure. The manifest is
-      # currently empty, so this validates the plumbing rather than resolving
-      # dependencies; Stage 2 adds the first real port.
+      # toolchain, so manifest mode runs on every configure. The manifest pins
+      # Zydis (Stage 2) through the builtin baseline; Snitch is test-only and
+      # fetched by CMake.
       - name: Set up vcpkg
         shell: pwsh
         run: |

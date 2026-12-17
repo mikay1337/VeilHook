@@ -1,6 +1,6 @@
 # VeilHook — Architecture Overview
 
-Status: Proposed (Stage 0)
+Status: Proposed (Stage 1)
 Owner review: pending
 
 This document describes the architecture that the Windows x64 implementation
@@ -13,23 +13,32 @@ and the PRD disagree, the PRD wins and this document is wrong.
 
 ## 1. Scope
 
-Implemented today (Stage 0):
+Implemented today (Stage 1):
 
 - Build system, toolchain and platform gating.
 - Public error model (`VeilHook::Error`, `VeilHook::Result`).
 - Public platform/architecture/capability model (`VeilHook::Platform.hpp`).
 - Versioning.
 - Warning policy, header self-containment checks, test harness.
+- Internal memory layer (`src/memory/MemoryOperations.hpp`): query, read/write
+  validation, protection change/restoration with `ProtectionGuard`, executable
+  allocation with move-only `Allocation`, near-allocation, instruction-cache
+  maintenance, and the Windows x64 backend behind the interface.
 
 Not implemented today, and therefore not advertised:
 
-- Memory primitives, instruction decoding, relocation, trampolines.
+- Instruction decoding, relocation, trampolines, code emission.
 - Patch transactions and thread coordination.
 - Any hook API, breakpoint API, register context, or foreign-hook adapter.
 
-`VeilHook::platform::Capabilities()` returns `Capability::None`, so a caller
-that asks "can this build hook?" receives "no" rather than a stub that appears
-functional.
+On the supported Windows x64 configuration
+`VeilHook::platform::Capabilities()` advertises only the five implemented
+memory capabilities (`QueryMemory`, `ChangeProtection`,
+`ExecutableAllocation`, `NearAllocation`, `FlushInstructionCache`); every
+hooking capability is absent. On opt-in unsupported configurations it returns
+`Capability::None` and the memory factory returns a backend whose operations
+fail with `UnsupportedCapability`. A caller that asks "can this build hook?"
+therefore still receives "no" rather than a stub that appears functional.
 
 ## 2. Layering
 

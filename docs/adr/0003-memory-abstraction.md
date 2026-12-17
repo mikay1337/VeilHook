@@ -230,3 +230,48 @@ memory (`QueryMemory` 0, `ChangeProtection` 1, `ExecutableAllocation` 2,
 `NearAllocation` 3, `FlushInstructionCache` 4; ADR-0011 §3) must only be
 advertised once the corresponding operations are actually implemented. Stage 0
 advertises `Capability::None` and this ADR does not change that.
+
+## Stage 1 implementation notes (2026-12-17; pending owner review)
+
+The status above remains `Proposed` / owner approval pending. This section
+records how Stage 1 resolved the open questions in code and tests; it does not
+retroactively approve the ADR. Evidence is in
+`docs/implementation/stage-reports/stage-1.md`.
+
+- **Destructor-fallback failure reporting.** `MemoryOperations` exposes
+  non-throwing observability: per-backend atomic counters
+  `DestructorRestoreFailures()` / `LastDestructorRestoreFailure()` (and
+  `DestructorReleaseFailures()` / `LastDestructorReleaseFailure()` for
+  `Allocation` destruction). `ChangeProtection` additionally accepts an optional
+  `RestoreFailureHandler` callback plus opaque context, invoked from the
+  non-throwing fallback with the `MemoryProtectionRestoreFailed` error. A failed
+  explicit `restore()` is not counted as a destructor fallback failure.
+- **Guard/backend ownership representation.** `ProtectionGuard` stores a raw
+  `MemoryOperations*`, the applied spans and their previous protection, and the
+  optional handler/context. It is move-only; moved-from and successfully restored
+  guards clear that state and become inactive. Repeated `restore()` on an
+  inactive guard succeeds without touching memory; a failed explicit `restore()`
+  leaves the guard active and retryable.
+- **Region-query caching.** Not implemented; each `Query()` calls
+  `VirtualQuery` and query results are time-local. `Read()`, `Write()`,
+  `Protect()`, and cache flush validate independently.
+- **Near-allocation search.** `NearAllocationRequest` carries `anchor` as a
+  search preference only, plus the hard constraints
+  `[lowest_address, highest_address_exclusive)`, page-rounded `size`, and
+  `alignment`. The Win32 backend searches upward from the anchor then downward
+  in allocation-granularity steps, never outside the range, and fails with
+  `MemoryNearAllocationFailed` when no candidate qualifies.
+- **Failure injection.** Implemented through a test double
+  (`tests/test_memory_fake.cpp`), not test-only methods in the production
+  interface.
+- **Write/cache-maintenance error codes.** Stage 1 appended
+  `MemoryWriteFailed = 307` and `MemoryCacheFlushFailed = 308` in the 3xx group
+  (ADR-0002: new codes are appended, never renumbered). `MemoryReadFailed = 306`
+  remains the read-failure code.
+- **Capability advertisement.** On the supported Windows x64 configuration
+  `platform::Capabilities()` now advertises the five implemented memory bits
+  (`QueryMemory`, `ChangeProtection`, `ExecutableAllocation`, `NearAllocation`,
+  `FlushInstructionCache`). Other opt-in configurations report
+  `Capability::None` and the memory factory returns an explicit
+  `UnsupportedMemoryOperations` backend whose operations fail with
+  `UnsupportedCapability`.

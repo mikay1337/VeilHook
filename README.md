@@ -11,12 +11,14 @@
 
 Modern C++23, in-process function and execution-flow hooking library.
 
-**Status: Stage 0 — engineering foundation only.** VeilHook does not hook
-anything yet, on purpose. Stage 0 ships the build, the error model, the
-platform/capability model, the versioning surface, the test harness and CI. No
-patching code exists, and `VeilHook::platform::Capabilities()` returns
-`Capability::None` so a caller cannot mistake the foundation for an
-implementation.
+**Status: Stage 1 — memory primitives only.** VeilHook does not hook anything
+yet, on purpose. Stage 1 adds the internal memory layer behind platform
+interfaces: query, read/write validation, protection change and RAII restoration,
+executable allocation, near-allocation, and instruction-cache maintenance for
+Windows x64. No instruction decoding, relocation, patching or hooking code
+exists. On the supported Windows x64 configuration
+`VeilHook::platform::Capabilities()` advertises only the five implemented memory
+capabilities; no hooking capability is advertised.
 
 ## Supported configuration
 

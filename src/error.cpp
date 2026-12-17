@@ -51,6 +51,9 @@ constexpr auto kCodeNames = std::to_array<CodeName>({
      .name = "MemoryNearAllocationFailed"},
     {.code = ErrorCode::MemoryRangeInvalid, .name = "MemoryRangeInvalid"},
     {.code = ErrorCode::MemoryReadFailed, .name = "MemoryReadFailed"},
+    {.code = ErrorCode::MemoryWriteFailed, .name = "MemoryWriteFailed"},
+    {.code = ErrorCode::MemoryCacheFlushFailed,
+     .name = "MemoryCacheFlushFailed"},
 
     {.code = ErrorCode::DecodeFailed, .name = "DecodeFailed"},
     {.code = ErrorCode::DecodeTruncated, .name = "DecodeTruncated"},

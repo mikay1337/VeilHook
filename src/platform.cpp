@@ -8,19 +8,26 @@ namespace VeilHook::platform
 namespace
 {
 
-// The compiled backend declares its capabilities here. Stage 0 ships no hooking
-// engine, so the hooking bits are deliberately absent (PRD §10.3: unsupported
+// The compiled backend declares its capabilities here. Stage 1 ships the
+// Windows x64 memory backend, so the five memory capabilities are advertised
+// only on the supported configuration. Instruction, patching, interception and
+// interoperability capabilities are still absent (PRD §10.3: unsupported
 // functionality returns capability errors instead of placeholder code).
-//
-// Memory and instruction capabilities are also withheld until Stage 1 and
-// Stage 2 implement them. Advertising them now would let a caller assume a
-// feature exists because it compiles.
 //
 // `static` rather than an anonymous namespace: it restricts linkage with fewer
 // lines and without changing name lookup.
 [[nodiscard]] constexpr auto BackendCapabilities() noexcept -> Capability
 {
-  return Capability::None;
+  if constexpr (kSupportedConfiguration)
+  {
+    return Capability::QueryMemory | Capability::ChangeProtection |
+           Capability::ExecutableAllocation | Capability::NearAllocation |
+           Capability::FlushInstructionCache;
+  }
+  else
+  {
+    return Capability::None;
+  }
 }
 
 }  // namespace

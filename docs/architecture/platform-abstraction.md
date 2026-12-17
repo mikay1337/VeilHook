@@ -1,6 +1,6 @@
 # VeilHook — Platform Abstraction
 
-Status: **Proposed** (Stage 0)
+Status: **Proposed** (Stage 1)
 Owner approval: pending
 
 How VeilHook separates "what the OS and CPU can do" from "what the library does
@@ -22,19 +22,24 @@ neither value may be computed from the other. `Abi` is a *combination* of the
 two, resolved by `detail::DetectAbi()`; a pairing with no defined ABI is
 `Abi::Unknown` rather than a guess.
 
-## 2. Backend interfaces (planned)
+## 2. Backend interfaces
 
-Each of these becomes an internal interface in the stage shown. None exists in
-Stage 0.
+Each of these becomes an internal interface in the stage shown. Stage 1 ships
+`MemoryOperations` internally under `src/memory/` (not an installed public
+header); the remaining interfaces are still planned.
 
 | Interface | Stage | Responsibility | Must not |
 |---|---|---|---|
-| `MemoryOperations` | 1 | query, protect, allocate, flush, release | know about hooks or decoders |
-| `InstructionSet` | 2 | decode, classify, report operand metadata | change page protection |
+| `MemoryOperations` | 1 (implemented) | query, read/write, protect/restore, allocate, near-allocate, flush, release | know about hooks or decoders |
+| `InstructionDecoder` | 2 | decode, classify, report operand metadata | change page protection |
 | `CodeEmitter` | 3, 8 | emit instructions for a target | write to target memory |
 | `ThreadCoordinator` | 4 | enumerate, suspend/resume, quiesce | decide patch strategy |
 | `ExceptionBackend` | 10 | trap handling for breakpoints | swallow unrelated exceptions |
 | `RegisterContext` | 9 | saved CPU state | alias live registers silently |
+
+`InstructionSet` (ADR-0011 §1) identifies the ISA/execution mode; it is not the
+decoder interface (`InstructionDecoder`, ADR-0004 §A). `MemoryOperations` owns
+the `ProtectionGuard` and `Allocation` RAII handles.
 
 Dependencies point downward only; see `overview.md` §2.
 
@@ -46,10 +51,14 @@ A backend reports what it actually implements:
 auto Capabilities() noexcept -> Capability;   // bitmask
 ```
 
-- Stage 0 returns `Capability::None`.
+- Stage 0 returned `Capability::None`. Stage 1 returns the five implemented
+  memory capabilities (`QueryMemory`, `ChangeProtection`,
+  `ExecutableAllocation`, `NearAllocation`, `FlushInstructionCache`) on the
+  supported Windows x64 configuration, and `Capability::None` on opt-in
+  unsupported configurations.
 - Capability bits are grouped (memory 0–7, instructions 8–15, patching 16–23,
-  interception 24–31, interoperability 40–41) so a new feature lands inside its
-  group without renumbering.
+  interception 24–31, 32–39 reserved, interoperability 40–41, 42–63 reserved) so
+  a new feature lands inside its group without renumbering.
 - A caller must be able to trust the answer. Advertising a capability that is not
   implemented is a defect, not a shortcut.
 - `IsSupportedTarget()` reports whether *this build* is a fully supported
@@ -64,7 +73,8 @@ Concretely:
 
 - No `MemoryOperations` implementation on a platform means `QueryMemory` is
   absent from the capability mask and memory calls fail with
-  `UnsupportedCapability`.
+  `UnsupportedCapability`. Stage 1 provides the explicit
+  `UnsupportedMemoryOperations` backend for opt-in unsupported configurations.
 - No ARM64 backend means ARM64 code cannot reach an x64 decoder; the decoder
   interface is selected per architecture, and an unknown pairing fails at build
   or configure time.
@@ -96,9 +106,14 @@ A new target is complete only when all of the following exist together:
 API compatibility alone is not support. That is why the gate is a hard error
 rather than a warning.
 
-## 7. Stage 0 status
+## 7. Stage 1 status
 
-Implemented: the enums, `Abi` resolution, capability bitmask, compile-time
-detection, configure gate, and capability reporting that returns `None`.
+Implemented: the Stage 0 enums, `Abi` resolution, capability bitmask,
+compile-time detection and configure gate; plus the internal Stage 1 memory
+layer (`MemoryOperations`, `ProtectionGuard`, `Allocation`, the Win32 x64
+backend, and the explicit `UnsupportedMemoryOperations` fallback). Capability
+reporting advertises the five memory bits only on the supported configuration.
 
-Not implemented: every interface in §2.
+Not implemented: the remaining interfaces in §2 (`InstructionDecoder`,
+`CodeEmitter`, `ThreadCoordinator`, `ExceptionBackend`, `RegisterContext`) and
+any hooking/patching layer.

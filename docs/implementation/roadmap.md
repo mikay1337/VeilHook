@@ -51,19 +51,26 @@ this is signed off.
 
 ## Stage 1 — Memory and executable allocation primitives
 
-- [ ] `MemoryOperations` interface: query, protect, restore
-- [ ] Executable allocation and release
-- [ ] Near-allocation API for x64 branch reachability
-- [ ] Instruction-cache maintenance abstraction
-- [ ] RAII wrappers for owned allocations and protection changes
-- [ ] `Allocation` move-only handle, no default constructor traps
+Status: `[x]` implementation complete and verified locally on 2026-12-17
+(all six presets configure/build/test green, formatting and static analysis
+clean; evidence in the Stage 1 report). Hosted CI has not yet run on this
+change, and ADR-0003 remains `Proposed` / owner approval pending.
+
+- [x] `MemoryOperations` interface: query, protect, restore
+- [x] Executable allocation and release
+- [x] Near-allocation API for x64 branch reachability
+- [x] Instruction-cache maintenance abstraction
+- [x] RAII wrappers for owned allocations and protection changes
+- [x] `Allocation` move-only handle, no default constructor traps
 
 **Acceptance criteria**
 
-- [ ] All memory operations behind platform interfaces.
-- [ ] Failure paths restore prior protection.
-- [ ] Leak and ownership tests pass.
-- [ ] Region boundary, unmapped address, and alignment tests pass.
+- [x] All memory operations behind platform interfaces.
+- [x] Failure paths restore prior protection.
+- [x] Leak and ownership tests pass.
+- [x] Region boundary, unmapped address, and alignment tests pass.
+
+**Evidence:** [`docs/implementation/stage-reports/stage-1.md`](stage-reports/stage-1.md)
 
 ---
 

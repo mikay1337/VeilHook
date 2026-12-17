@@ -60,6 +60,8 @@ enum class ErrorCode : std::uint16_t
   MemoryNearAllocationFailed = 304,
   MemoryRangeInvalid = 305,
   MemoryReadFailed = 306,
+  MemoryWriteFailed = 307,
+  MemoryCacheFlushFailed = 308,
 
   // 400s: decoding and relocation
   DecodeFailed = 400,

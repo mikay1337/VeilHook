@@ -16,6 +16,8 @@ endif()
 set(VEILHOOK_TEST_SOURCES
     test_compile_time.cpp
     test_error.cpp
+    test_memory.cpp
+    test_memory_fake.cpp
     test_platform.cpp
     test_version.cpp
 )
@@ -35,6 +37,9 @@ foreach (test_source IN LISTS VEILHOOK_TEST_SOURCES)
     target_link_libraries(${exe_name}
         PRIVATE VeilHook::VeilHook VeilHook::cxx_flags VeilHook::warnings
                 snitch::snitch)
+
+    # Memory interface tests exercise internal Stage 1 headers under src/.
+    target_include_directories(${exe_name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 
     set_target_properties(${exe_name} PROPERTIES FOLDER "tests")
 

@@ -85,12 +85,19 @@ TEST_CASE("Names never collapse distinct values", "[platform]")  // NOLINT
 //------------------------------------------------------------------------------
 // Capability reporting
 //------------------------------------------------------------------------------
-TEST_CASE("Stage 0 advertises no hooking capability",
+TEST_CASE("Stage 1 advertises only the implemented memory capabilities",
           "[platform][capability]")  // NOLINT
 {
-  // PRD §10.3: unsupported functionality must not appear implemented. Stage 0
-  // ships no patching engine, so every hooking capability must be absent.
-  constexpr auto kHookingCapabilities =
+  // PRD §10.3 and ADR-0011: only implemented features are advertised. Stage 1
+  // implements the five memory bits on the supported configuration; hooking,
+  // instruction and interoperability bits are still absent.
+  constexpr auto kMemoryCapabilities =
+      Capability::QueryMemory | Capability::ChangeProtection |
+      Capability::ExecutableAllocation | Capability::NearAllocation |
+      Capability::FlushInstructionCache;
+
+  constexpr auto kUnimplementedCapabilities =
+      Capability::InstructionDecoding | Capability::InstructionRelocation |
       Capability::InlineColdPatch | Capability::InlineHotPatch |
       Capability::ThreadCoordination | Capability::FunctionHook |
       Capability::MidHook | Capability::RegisterContext |
@@ -98,18 +105,29 @@ TEST_CASE("Stage 0 advertises no hooking capability",
       Capability::GeneratedCode | Capability::ForeignHookDetection |
       Capability::ForeignHookChaining;
 
-  CHECK((platform::Capabilities() & kHookingCapabilities) == Capability::None);
-  CHECK(platform::Capabilities() == Capability::None);
+  CHECK((platform::Capabilities() & kUnimplementedCapabilities) ==
+        Capability::None);
+
+  if constexpr (kSupportedConfiguration)
+  {
+    CHECK((platform::Capabilities() & kMemoryCapabilities) ==
+          kMemoryCapabilities);
+    CHECK(HasCapability(Capability::QueryMemory));
+    CHECK(HasCapability(Capability::ChangeProtection));
+    CHECK(HasCapability(Capability::ExecutableAllocation));
+    CHECK(HasCapability(Capability::NearAllocation));
+    CHECK(HasCapability(Capability::FlushInstructionCache));
+  }
+  else
+  {
+    CHECK(platform::Capabilities() == Capability::None);
+    CHECK_FALSE(HasCapability(Capability::QueryMemory));
+  }
 
   CHECK_FALSE(HasCapability(Capability::FunctionHook));
   CHECK_FALSE(HasCapability(Capability::InlineColdPatch));
   CHECK_FALSE(HasCapability(Capability::GeneratedCode));
   CHECK_FALSE(HasCapability(Capability::SoftwareBreakpoint));
-
-  // Memory and instruction capabilities arrive in Stage 1 and Stage 2 and are
-  // not advertised yet either.
-  CHECK_FALSE(HasCapability(Capability::QueryMemory));
-  CHECK_FALSE(HasCapability(Capability::ChangeProtection));
   CHECK_FALSE(HasCapability(Capability::InstructionDecoding));
 }
 

@@ -81,9 +81,17 @@ include(cmake/warnings.cmake)
 #==============================================================================
 set(VEILHOOK_SOURCES
     src/error.cpp
+    src/memory/PlatformMemory.cpp
     src/platform.cpp
     src/version.cpp
 )
+
+# The Win32 memory backend is only compiled for the supported configuration.
+# Other opt-in configurations get UnsupportedMemoryOperations from
+# PlatformMemory.cpp instead of an unused backend that appears implemented.
+if (VEILHOOK_SUPPORTED_CONFIGURATION)
+    list(APPEND VEILHOOK_SOURCES src/platform/windows/Win32Memory.cpp)
+endif()
 
 set(VEILHOOK_PUBLIC_HEADERS
     include/VeilHook/VeilHook.hpp
@@ -114,7 +122,9 @@ target_sources(VeilHook
 target_include_directories(VeilHook
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 target_compile_features(VeilHook PUBLIC cxx_std_23)
 target_link_libraries(VeilHook

@@ -17,10 +17,11 @@ platform interfaces (query, read/write validation, protection change and RAII
 restoration, executable allocation, near-allocation, instruction-cache
 maintenance). Stage 2 adds the internal instruction layer behind an
 architecture-independent decoder interface: the Zydis-backed Windows x64 decoder
-(pinned in the vcpkg manifest), instruction length and operand metadata, branch
-classification, RIP-relative operand detection, instruction-boundary analysis,
-and explicit unsupported-instruction classification. No relocation, trampoline,
-patching or hooking code exists. On the supported Windows x64 configuration
+(pinned to Zydis 4.1.1 / Zycore 1.5.1 and built statically), instruction length
+and operand metadata, branch classification, RIP-relative operand detection,
+instruction-boundary analysis, and explicit unsupported-instruction
+classification. No relocation, trampoline, patching or hooking code exists. On
+the supported Windows x64 configuration
 `VeilHook::platform::Capabilities()` advertises the five implemented memory
 capabilities and `InstructionDecoding`; no relocation or hooking capability is
 advertised.
@@ -47,17 +48,19 @@ ctest --preset msvc-x64-debug
 ```
 
 Presets: `msvc-x64-debug`, `msvc-x64-release`, `msvc-x64-shared`,
-`clang-cl-x64-debug`, `msvc-x64-asan`, plus the `msvc-x64-no-vcpkg` negative
-control. Each must be run from a developer environment (`vcvars64.bat`) because
-they use Ninja with the MSVC toolset.
+`clang-cl-x64-debug`, `msvc-x64-asan`. Each must be run from a developer
+environment (`vcvars64.bat`) because they use Ninja with the MSVC toolset.
 
-The configure presets set `CMAKE_TOOLCHAIN_FILE` from `VCPKG_ROOT` and therefore
-run in vcpkg manifest mode, reading [`vcpkg.json`](vcpkg.json). Since Stage 2
-the manifest pins Zydis (x86/x64 decoding only, linked PRIVATE and never exposed
-through public headers) through the baseline. `msvc-x64-no-vcpkg` leaves the
-toolchain unset and is expected to fail at configure time with an explicit
-message: Stage 2 has no decoder without Zydis and does not fall back to a
-placeholder.
+No dependency manager or toolchain file is required. CMake resolves the decoder
+dependencies itself in [`cmake/zydis.cmake`](cmake/zydis.cmake): a valid local
+source at `thirdparty/zydis` (with its bundled `dependencies/zycore`) is
+preferred; otherwise the pinned Zydis 4.1.1 and Zycore 1.5.1 upstream archives
+are fetched with `FetchContent` from their immutable revisions and verified by
+SHA-256. Both libraries are built as static targets and Zydis is linked PRIVATE,
+so no Zydis type appears in public headers. A present but incomplete or
+incompatible local source fails configure with an explicit diagnostic instead of
+silently fetching another revision. `VEILHOOK_ZYDIS_SOURCE_DIR` and
+`VEILHOOK_ZYCORE_SOURCE_DIR` are available as explicit local-source overrides.
 
 ## Documentation
 

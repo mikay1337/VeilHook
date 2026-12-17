@@ -55,18 +55,11 @@ jobs:
       - name: Install Ninja
         uses: seanmiddleditch/gha-setup-ninja@v5
 
-      # The presets pass VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake as the
-      # toolchain, so manifest mode runs on every configure. The manifest pins
-      # Zydis (Stage 2) through the builtin baseline; Snitch is test-only and
-      # fetched by CMake.
-      - name: Set up vcpkg
-        shell: pwsh
-        run: |
-          if (-not (Test-Path "$env:VCPKG_INSTALLATION_ROOT")) {
-            throw "VCPKG_INSTALLATION_ROOT is not set on this runner"
-          }
-          Add-Content -Path $env:GITHUB_ENV -Value "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT"
-
+      # Dependencies are resolved by CMake itself: an initialized local
+      # thirdparty/zydis checkout is validated and preferred; otherwise pinned
+      # Zydis 4.1.1 and Zycore 1.5.1 archives are fetched by FetchContent and
+      # verified by SHA-256. Neither requires vcpkg or a manual clone. Snitch is
+      # test-only and fetched by CMake.
       - name: Configure
         run: cmake --preset ${{ matrix.preset }}
 
@@ -202,7 +195,7 @@ jobs:
         run: |
           $files = Get-ChildItem -Recurse -File -Path include,src,tests,cmake `
             -Include *.cpp,*.hpp,*.json | ForEach-Object { $_.FullName }
-          $files += Get-Item CMakePresets.json, vcpkg.json | ForEach-Object { $_.FullName }
+          $files += Get-Item CMakePresets.json | ForEach-Object { $_.FullName }
           clang-format --style=file --dry-run --Werror $files
           if ($LASTEXITCODE -ne 0) { throw "clang-format reported violations" }
 
@@ -225,11 +218,6 @@ jobs:
 
       - name: Install Ninja
         uses: seanmiddleditch/gha-setup-ninja@v5
-
-      - name: Set up vcpkg
-        shell: pwsh
-        run: |
-          Add-Content -Path $env:GITHUB_ENV -Value "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT"
 
       - name: Install clang-tidy
         # 20.1.8 does not exist on PyPI, and releases older than 22 cannot

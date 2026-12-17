@@ -29,10 +29,9 @@ are `Accepted`, and R2/R3/naming follow-ups are resolved. Ready for Stage 1.
       jobs passed — 5 build presets, `clang-format`, `clang-tidy`, `gate`,
       `gate-x86`; earlier run `49655502144` failed the two gate jobs, fixed in
       `4414e54`)
-- [x] vcpkg manifest with pinned baseline (empty dependency set: Stage 0 has no
-      third-party runtime dependency, so the manifest locks nothing yet. It
-      exists so that Stage 2's Zydis addition is a one-line change with a
-      reproducible resolution.)
+- [x] Dependency policy established (Stage 0 has no third-party runtime
+      dependency; Stage 2 resolves pinned static Zydis 4.1.1 / Zycore 1.5.1
+      from validated local sources or SHA-256 verified FetchContent archives).
 - [x] Documentation: PRD, architecture set, ADRs, roadmap
 
 **Acceptance criteria** (PRD §12 Stage 0)
@@ -85,7 +84,8 @@ pass; ADR-0004 is still `Proposed`.
 - [x] RIP-relative operand detection
 - [x] Instruction-boundary analysis
 - [x] Explicit unsupported-instruction classification
-- [x] vcpkg manifest with pinned Zydis
+- [x] Pinned static Zydis 4.1.1 / Zycore 1.5.1 resolution (validated local
+      source or SHA-256 verified FetchContent archives; no package manager)
 
 **Acceptance criteria**
 

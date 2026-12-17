@@ -3,6 +3,13 @@
 - Status: **complete and signed off by owner (2026-12-17); ready for Stage 2**
 - Date: 2026-12-17
 - Branch: `v2` (Stage 1 commit `bd4d3f2`; owner review/CI commit `ae8e938`)
+
+> **Dependency-policy update (Stage 2):** the vcpkg manifest/toolchain recorded
+> in this historical report was removed when Stage 2 replaced it with validated
+> repository-local or pinned SHA-256 verified FetchContent static Zydis 4.1.1 /
+> Zycore 1.5.1 resolution. The historical commands and evidence below are kept
+> as the record of Stage 0/1; use the current presets and README for builds.
+
 - Scope: PRD §12 Stage 1 only. No instruction decoding, relocation, patching or
   hooking work was started.
 

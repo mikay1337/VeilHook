@@ -736,7 +736,7 @@ Proposed initial stack:
 |---|---|---|
 | Language | C++23 | Required baseline |
 | Build | CMake | Presets and target-based configuration |
-| Dependency manager | vcpkg manifest mode | Reproducible dependency manifest |
+| Dependency manager | CMake FetchContent + validated repository-local sources | Pinned immutable revisions and SHA-256 verified archives; no external package manager |
 | x86/x64 decoder | Zydis | x86/x64 decoding only; not an ARM decoder |
 | Code generation | AsmJit | Current project documentation lists X86, X86_64, and AArch64 backends; verify exact version and API before adoption |
 | Tests | Snitch | Small C++ test framework; evaluate current capabilities during foundation stage |
@@ -855,7 +855,7 @@ The sequence below is mandatory as a default. The owner may approve reordering a
 ### Stage 0 — Repository and engineering foundation
 
 **Scope**
-- CMake project, C++23 configuration, vcpkg manifest.
+- CMake project, C++23 configuration, pinned dependency resolution.
 - Compiler/platform/architecture detection.
 - Public export macros and versioning.
 - Warning policy, formatting, static analysis, sanitizer options.

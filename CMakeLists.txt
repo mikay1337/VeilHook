@@ -84,22 +84,14 @@ include(cmake/warnings.cmake)
 # translation unit, so Zydis headers and types never become part of the public
 # or internal project interface (ADR-0004 §A.2).
 #
-# The dependency comes from the vcpkg manifest. Configuring without vcpkg
-# (for example the msvc-x64-no-vcpkg preset) cannot build Stage 2 and fails
-# here with an explicit message instead of producing a placeholder decoder.
+# Dependency policy (Stage 2 refinement): prefer the repository-local source at
+# thirdparty/zydis, otherwise fetch the pinned Zydis 4.1.1 / Zycore 1.5.1
+# archives with CMake FetchContent. Both libraries are built as static targets;
+# no vcpkg installation, manifest, toolchain or system package is required. See
+# cmake/zydis.cmake for the validation and target checks.
 #==============================================================================
 if (VEILHOOK_SUPPORTED_CONFIGURATION)
-    find_package(zydis CONFIG QUIET)
-    if (NOT zydis_FOUND)
-        message(FATAL_ERROR
-            "VeilHook Stage 2 requires the Zydis decoder from the vcpkg "
-            "manifest, but the zydis CMake package was not found.\n"
-            "Configure with the vcpkg toolchain (cmake --preset "
-            "msvc-x64-debug and the other vcpkg presets) or point "
-            "CMAKE_PREFIX_PATH at a Zydis 4.1.1 installation.\n"
-            "Stage 2 no longer supports the msvc-x64-no-vcpkg preset: it "
-            "cannot silently fall back to a placeholder decoder.")
-    endif()
+    include(cmake/zydis.cmake)
 endif()
 
 #==============================================================================
@@ -163,7 +155,16 @@ target_link_libraries(VeilHook
     PRIVATE VeilHook::cxx_flags VeilHook::warnings)
 
 if (VEILHOOK_SUPPORTED_CONFIGURATION)
-    target_link_libraries(VeilHook PRIVATE Zydis::Zydis)
+    target_link_libraries(VeilHook PRIVATE $<BUILD_INTERFACE:Zydis::Zydis>)
+    # A static VeilHook archive does not absorb the Zydis archive: consumers of
+    # an installed static build must link Zydis too. Keep the build-tree target
+    # in the build interface and name the installed Zydis::Zydis package target
+    # in the install interface (found by VeilHookConfig.cmake). A shared
+    # VeilHook embeds Zydis and needs no install-interface dependency.
+    if (NOT VEILHOOK_BUILD_SHARED)
+        target_link_libraries(VeilHook INTERFACE
+            $<INSTALL_INTERFACE:$<LINK_ONLY:Zydis::Zydis>>)
+    endif()
 endif()
 
 #==============================================================================

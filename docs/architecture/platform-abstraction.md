@@ -131,7 +131,9 @@ headers), bounded decoding, branch and RIP-relative classification, instruction
 boundary analysis, explicit unsupported-instruction classification, and the
 explicit `UnsupportedInstructionDecoder` fallback. `platform::Capabilities()`
 advertises the five memory bits and `InstructionDecoding` only on the supported
-configuration. Zydis 4.1.1 is resolved from the vcpkg manifest.
+configuration. Zydis 4.1.1 and Zycore 1.5.1 are resolved by CMake from a
+validated local source or pinned SHA-256 verified FetchContent archives, built
+as static targets, and linked privately.
 
 Not implemented: the remaining interfaces in §2 (`CodeEmitter`,
 `ThreadCoordinator`, `ExceptionBackend`, `RegisterContext`), relocation and

@@ -82,9 +82,13 @@ set is:
 - `msvc-x64-shared` — exercises the export/import path.
 - `clang-cl-x64-debug` — MSVC ABI, LLVM frontend.
 - `msvc-x64-asan` — address sanitizer.
-- `msvc-x64-no-vcpkg` — kept as a negative control since Stage 2: configuring
-  without the vcpkg toolchain must fail with an explicit message because Zydis
-  comes from the manifest.
+
+The presets resolve Zydis 4.1.1 and Zycore 1.5.1 from a validated local source
+when `thirdparty/zydis` is initialized, otherwise from pinned SHA-256 verified
+FetchContent archives. Hosted CI checks out without submodules, so it exercises
+the FetchContent path; both libraries are asserted to be `STATIC_LIBRARY`
+targets with their static-build definitions. Invalid local sources fail
+configure instead of falling back to a remote revision.
 
 Plus non-build jobs: `clang-format`, `clang-tidy`, and two gate jobs
 (`gate`, `gate-x86`) that assert unsupported configurations are *rejected* and

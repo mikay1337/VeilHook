@@ -22,7 +22,9 @@ From PRD §12
 - RIP-relative memory operand detection.
 - Instruction-boundary analysis.
 - Explicit unsupported-instruction classification (never silently copied).
-- A vcpkg manifest with pinned Zydis.
+- Pinned static Zydis 4.1.1 / Zycore 1.5.1 dependency resolution (validated
+  repository-local source or SHA-256 verified FetchContent archives; no package
+  manager).
 - Tests: curated instruction corpus; prefix/REX/VEX/EVEX coverage as
   applicable; relative branch/call cases; RIP-relative memory operands;
   truncated/invalid byte streams; fuzz tests for decoder input handling.
@@ -72,8 +74,9 @@ From ADR-0011 (`Accepted`):
 | clang-cl | 22.1.3, target `x86_64-pc-windows-msvc` |
 | clang-format | 22.1.3 (pinned in `.pre-commit-config.yaml` and CI) |
 | clang-tidy | 22.1.3 local; CI pins 22.1.8 |
-| vcpkg | manifest mode, baseline `39e7b2243343cb39d153a759239dc6a9dfa1f705` |
-| Zydis | 4.1.1 port-version 1, dependency Zycore 1.5.1 |
+| Dependency source | validated repository-local `thirdparty/zydis` preferred; otherwise pinned FetchContent archives |
+| Zydis | 4.1.1 (`17da1d9896bd846cebd8cfa7eddbbdf8b48cb37e`; archive SHA-256 `7ed46154cb3e2d33f94424036903d6e00a9db187ec2d80b3f8f32731fdc15e50`), static target `Zydis` |
+| Zycore | 1.5.1 (`53f6d2730d29b7d6399154501bc65c1c89f0b0fd`; archive SHA-256 `20037edf4beb001eb825b99e959afb1949b7a94a1648180bc2995329275496f5`), static target `Zycore` |
 | Hosted CI | not yet run for Stage 2 |
 
 ---
@@ -93,25 +96,28 @@ From ADR-0011 (`Accepted`):
 | `tests/test_decoder_boundaries.cpp` | Instruction-boundary analysis: contiguous stream split, branch/RIP flags, trailing partial instruction, invalid interior bytes, explicit unsupported entries (5 cases, 55 assertions). |
 | `tests/test_decoder_unsupported.cpp` | Explicit unsupported classification for traps, loop branches, system transfers, I/O, far transfers, privileged and transactional forms; fallback backend capability failure (3 cases, 61 assertions). |
 | `tests/test_decoder_fuzz.cpp` | Deterministic seeded fuzz harness: 20,000 random bounded buffers, every truncated prefix of the curated corpus, 20,000 mutated corpus entries with guard/canary bytes, deterministic replay check; bounded iterations and replayable seed (4 cases, 471,545 assertions). |
+| `cmake/zydis.cmake` | Dependency resolver: validates/chooses local Zydis source or explicit override, resolves bundled/repository-local/fetched Zycore once, forces static library options, supplies `ZYAN_ZYCORE_PATH`, checks actual target types and static-build definitions, marks third-party includes `SYSTEM`, sets up reproducible static Zycore installation. |
+| `cmake/zycore-config.cmake.in`, `cmake/zycore-targets.cmake.in` | Installed Zycore package config/imported static target template so Zydis' installed config resolves Zycore from the same install prefix. |
 | `docs/implementation/stage-reports/stage-2.md` | This report. |
 
 ### 3.2 Modified files
 
 | File | Change |
 |---|---|
-| `vcpkg.json` | Added `"zydis"` dependency (resolves to Zydis 4.1.1#1, Zycore 1.5.1 at the pinned baseline); updated the comment. |
-| `CMakeLists.txt` | `find_package(zydis CONFIG QUIET)` on the supported configuration with an explicit `FATAL_ERROR` when missing; links `Zydis::Zydis` PRIVATE; adds `PlatformDecoder.cpp` and conditionally `ZydisDecoder.cpp`. |
-| `cmake/VeilHookConfig.cmake.in` | `find_dependency(zydis CONFIG)` so installed static consumers resolve the private link dependency. |
-| `CMakePresets.json` | `msvc-x64-no-vcpkg` kept as a negative control with an updated description. |
-| `.github/workflows/windows.yml` | Updated the vcpkg setup comment (manifest now pins Zydis). |
+| `vcpkg.json` | Deleted; dependency resolution no longer uses a package manifest or baseline. |
+| `CMakeLists.txt` | Includes `cmake/zydis.cmake` on the supported configuration instead of `find_package(zydis)`; links `Zydis::Zydis` PRIVATE through the build interface with a link-only install-interface dependency for static builds; adds `PlatformDecoder.cpp` and conditionally `ZydisDecoder.cpp`. |
+| `cmake/VeilHookConfig.cmake.in` | Static installs resolve `Zydis::Zydis` from the package prefix via `find_dependency(zydis CONFIG)`; shared installs need no dependency lookup. |
+| `CMakePresets.json` | Removed the package-manager toolchain path and negative-control preset; five presets remain. |
+| `.github/workflows/windows.yml` | Removed package-manager setup steps and manifest from the format file set; CI checks out without submodules so the dependency resolver exercises the pinned FetchContent path. |
 | `src/platform.cpp` | Advertises `Capability::InstructionDecoding` on the supported configuration; `InstructionRelocation` remains absent. |
 | `tests/test_platform.cpp` | Stage 2 capability test: six supported bits (five memory + decoding) on the supported configuration, none otherwise; relocation and hooking bits absent. |
 | `tests/CMakeLists.txt` | Registers the four new decoder test executables. |
 | `docs/architecture/platform-abstraction.md` | Stage 2 status, capability advertisement, decoder interface/fallback documented. |
 | `docs/architecture/overview.md` | Stage 2 scope/capability status. |
-| `docs/architecture/testing-strategy.md` | Preset note for `msvc-x64-no-vcpkg` and decoder test tags. |
-| `README.md` | Stage 2 status line and vcpkg/Zydis building note. |
-| `docs/implementation/roadmap.md` | Stage 2 checkboxes and evidence link. |
+| `docs/architecture/testing-strategy.md` | Preset/dependency-resolution notes and decoder test tags. |
+| `README.md` | Stage 2 status line and repository-local/FetchContent dependency policy. |
+| `docs/implementation/roadmap.md` | Stage 0/1/2 checkboxes and dependency policy update; evidence link. |
+| `docs/PRD.md` | Dependency manager entry and Stage 0 scope updated to pinned CMake FetchContent/local sources. |
 | `docs/adr/0004-decoder-and-relocator.md` | Appended "Stage 2 implementation notes" only; status remains `Proposed`, owner approval pending. |
 
 ---
@@ -179,15 +185,30 @@ From ADR-0011 (`Accepted`):
     is the compile-time fallback for opt-in unsupported configurations, not a
     runtime placeholder. `Capability::InstructionDecoding` is advertised only
     where the Zydis backend is compiled and tested.
-11. **vcpkg dependency.** Zydis 4.1.1#1 and Zycore 1.5.1 come from the pinned
-    baseline in manifest mode. `Zydis::Zydis` is linked PRIVATE; the installed
-    export needs `find_dependency(zydis CONFIG)` so static consumers link, while
-    no Zydis header or type appears in the installed public surface. The
-    vcpkg x64-windows triplet builds Zydis as a DLL, so the build app-localizes
-    `Zydis.dll` next to test executables (observed during linking); the shared
-    test executables also run with it. A no-vcpkg configure fails at configure
-    time with an explicit message instead of silently building without a
-    decoder.
+11. **Dependency resolution.** `cmake/zydis.cmake` resolves Zydis 4.1.1 and
+    Zycore 1.5.1 without a package manager. An explicit
+    `VEILHOOK_ZYDIS_SOURCE_DIR`/`VEILHOOK_ZYCORE_SOURCE_DIR` or a present
+    local checkout (preferring the repository-local `thirdparty/zydis` with its
+    bundled `dependencies/zycore`) is inspected before any network use. A local
+    tree must have `CMakeLists.txt` whose `project()` version matches the pin;
+    an incomplete or incompatible tree is a configure `FATAL_ERROR`, never a
+    silent remote substitution. When no local source exists, FetchContent
+    downloads immutable upstream commit archives (`17da1d9` for Zydis 4.1.1,
+    `53f6d27` for Zycore 1.5.1), verifying SHA-256 before use. Zycore is added
+    exactly once by Zydis through `ZYAN_ZYCORE_PATH`, with
+    `ZYAN_SYSTEM_ZYCORE=OFF`; no system package or unpinned submodule fetch can
+    occur. Only dependency options are forced (`ZYDIS_BUILD_SHARED_LIB=OFF`,
+    `ZYCORE_BUILD_SHARED_LIB=OFF`, examples/tools/docs/tests off, decoder on);
+    `BUILD_SHARED_LIBS` and the MSVC runtime stay untouched. After
+    `add_subdirectory`, the resolver checks that actual targets `Zycore` and
+    `Zydis` exist, have type `STATIC_LIBRARY`, and carry the upstream
+    `ZYCORE_STATIC_BUILD` / `ZYDIS_STATIC_BUILD` definitions, failing with a
+    diagnostic otherwise. Third-party include directories are marked `SYSTEM`
+    so warning and clang-tidy policies remain scoped to project code. Zydis is
+    linked PRIVATE; static installed consumers resolve `Zydis::Zydis` from the
+    same prefix, where Zycore's static archive/config and headers are also
+    installed because Zydis' `EXCLUDE_FROM_ALL` subdirectory suppresses
+    Zycore's own install rules.
 
 ---
 
@@ -205,7 +226,10 @@ For each preset: `cmake --preset <p>`, `cmake --build --preset <p>`,
 | `msvc-x64-shared` | 0 | 0 | 0 | 100% tests passed, 0 failed of 11 |
 | `clang-cl-x64-debug` | 0 | 0 | 0 | 100% tests passed, 0 failed of 10 |
 | `msvc-x64-asan` | 0 | 0 | 0 | 100% tests passed, 0 failed of 10 |
-| `msvc-x64-no-vcpkg` | 1 (expected) | n/a | n/a | Fails at configure with the explicit Stage 2 Zydis message (§5.4) |
+
+Each preset run configured from a fresh cache (`--fresh`), so no previous
+package-manager cache was reused. Every configure reported `zydis 4.1.1.0` and
+`zycore 1.5.1.0` and passed the static target/definition assertions.
 
 `msvc-x64-shared` runs an eleventh executable because `test_export` is built
 only there. The shared build also verified that
@@ -246,24 +270,56 @@ failure must be `DecodeFailed` or `DecodeTruncated`; boundary analysis must
 either cover the exact span or fail with a decode error. The harness also ran
 under the ASan preset with no sanitizer findings.
 
-### 5.4 Negative control and install
+### 5.4 Dependency policy, negative controls and install
 
-- `cmake --preset msvc-x64-no-vcpkg` exits 1 at configure with the intentional
-  `FATAL_ERROR` naming Zydis/vcpkg and stating that the preset is no longer
-  supported. No placeholder library is produced.
-- `cmake --install out/build/msvc-x64-debug --prefix out/install/msvc-x64-debug`
-  exits 0; the installed export references `Zydis::Zydis` only as a
-  `$<LINK_ONLY:...>` private dependency and the installed config calls
-  `find_dependency(zydis CONFIG)`.
+- **Repository-local path:** a default configure reports
+  `zydis : 4.1.1.0 (repository-local: .../thirdparty/zydis)` and
+  `zycore : 1.5.1.0 (bundled with local Zydis: .../dependencies/zycore)`.
+  The observed submodule revisions are Zydis `17da1d9` and bundled Zycore
+  `53f6d27`.
+- **FetchContent fallback:** with `thirdparty/zydis` temporarily absent, a
+  fresh configure fetched both pinned archives with SHA-256 verification,
+  configured and built all targets, passed the static target/definition checks,
+  and `ctest` passed 10/10. The submodule directory was restored immediately
+  afterward.
+- **Invalid local source (explicit override):** pointing
+  `VEILHOOK_ZYDIS_SOURCE_DIR` at a `CMakeLists.txt` without a `project()`
+  version failed configure with exit 1 and the diagnostic
+  `VeilHook dependency Zydis: cannot read the project version...`; a tree
+  declaring `project(Zydis VERSION 5.0.0)` failed with `local source ... is
+  version 5.0.0, but VeilHook pins version 4.1.1` and refused substitution.
+- **Invalid local source (default path):** temporarily removing
+  `thirdparty/zydis/CMakeLists.txt` failed configure with exit 1 and
+  `local dependency '.../thirdparty/zydis' exists but has no CMakeLists.txt;
+  it is an incomplete checkout`; no remote tree was substituted. The file was
+  restored immediately afterward.
+- **Installed static package:** `cmake --install out/build/msvc-x64-debug
+  --prefix out/install/msvc-x64-debug` exited 0 and installed `VeilHook.lib`
+  plus `Zydis.lib`, `Zycore.lib`, headers, and `VeilHook`, `zydis`, `zycore`
+  CMake configs into the same prefix. An external consumer project (outside the
+  repository) using `find_package(VeilHook CONFIG REQUIRED)` and
+  `/WHOLEARCHIVE:VeilHook.lib` configured, built and ran both with
+  `-DCMAKE_PREFIX_PATH=<prefix>` and with only
+  `-DVeilHook_DIR=<prefix>/lib/cmake/VeilHook`; output was
+  `VeilHook consumer: version=0.1.0 code=DecodeFailed supported=1`. Forcing the
+  whole archive pulled the private Zydis backend object into the link and
+  proved the installed transitive `Zydis::Zydis`/`Zycore::Zycore` archives
+  resolved from the install prefix, not the source/build tree.
+- **Installed shared package:** the shared preset was installed to a separate
+  prefix and an external consumer using `find_package(VeilHook CONFIG REQUIRED)`
+  configured, linked and ran, with Zydis statically embedded in
+  `VeilHook.dll`.
 
 ### 5.5 Format and static analysis
 
 - `clang-format 22.1.3 --style=file --dry-run --Werror` over the repository
   format set (`*.cpp`, `*.hpp`, `*.json` under `include`, `src`, `tests`,
-  `cmake`, plus `CMakePresets.json` and `vcpkg.json`): exit 0.
+  `cmake`, plus `CMakePresets.json`): exit 0.
 - `clang-tidy 22.1.3 -p out/build/msvc-x64-debug` over all `src`/`tests` `.cpp`
   files except `test_export.cpp`, with the CI
-  `-header-filter=.*[\\/](include|src|tests)[\\/].*`: exit 0. Issues found and
+  `-header-filter=.*[\\/](include|src|tests)[\\/].*`: exit 0; shared database
+  for `test_export.cpp`: exit 0. Third-party target include directories are
+  `SYSTEM` so the filter reports only project code. Issues previously found and
   fixed during Stage 2: `modernize-use-nodiscard` on `Mode()` overrides and
   `modernize-use-designated-initializers` on the test case tables.
 - Not re-run in Stage 2: clang-tidy 22.1.8 (CI pin), toolset 14.44 validation,
@@ -276,8 +332,8 @@ under the ASan preset with no sanitizer findings.
 | Id | Item | Status | Impact | Mitigation / next step |
 |---|---|---|---|---|
 | S1 | ADR-0004 is `Proposed`; owner approval pending. | Open | Stage 2 implemented against a proposed contract. | Owner review; ADR-0004 notes appended (§8), status unchanged. |
-| S2 | Hosted CI has not run for Stage 2. | Open | Local green does not yet match hosted `windows-2022`. | Push Stage 2 and run the workflow; vcpkg installs Zydis from the pinned baseline. |
-| S3 | `Zydis.dll` is app-localized by vcpkg for the dynamic x64-windows triplet. | Open (build/distribution) | Installed static consumers need Zydis (and its DLL at runtime) alongside. | The CMake export calls `find_dependency(zydis CONFIG)`. Decide whether a future stage pins a static triplet for release packaging; no public API impact. |
+| S2 | Hosted CI has not run for Stage 2. | Open | Local green does not yet match hosted `windows-2022`. | Push Stage 2 and run the workflow; the hosted build checks out without submodules, exercising the pinned SHA-256 FetchContent path. |
+| S3 | Installed static package distribution surface. | Resolved locally (CI pending) | Zydis and Zycore are static targets; the installed package includes their archives/configs in the same prefix, so no runtime DLL is needed. | External static and shared consumers build and run from the install prefix; hosted CI still to confirm. |
 | S4 | Unsupported-instruction subset is a Stage 2 baseline, not the final relocation rule set. | Open (Stage 3) | Stage 3 may reclassify some forms as relocatable or reject additional patterns. | Stage 3 owns the exact relocation rule set (ADR-0004 §G). |
 | S5 | `InstructionSet` values are internal and not yet allocated publicly (ADR-0004 §G, ADR-0011 §1). | Open | Public enumeration may change when a second backend appears. | Keep internal until another instruction set or public API requires it. |
 | S6 | `UnsupportedInstructionDecoder` is not exercised by the normal Windows x64 builds (both factories construct the Zydis backend). | Open (coverage) | The fallback path is compiled and unit-tested directly in `test_decoder_unsupported.cpp` but is not the platform factory result on the supported configuration. | The unit test instantiates it directly and checks both operations fail with `UnsupportedCapability`; gate jobs exercise opt-in configure paths. |
@@ -302,13 +358,15 @@ under the ASan preset with no sanitizer findings.
 
 ## 8. Recommendation
 
-Stage 2 satisfies the PRD §12 checklist and acceptance criteria locally across
-all five vcpkg presets (debug, release, shared, clang-cl, ASan) with format and
-tidy clean, the no-vcpkg preset failing explicitly as intended, install green,
-and the fuzz harness passing under ASan. `msvc-x64-no-vcpkg`, toolset-14.44
-validation, clang-tidy 22.1.8 and hosted CI remain to be confirmed before owner
-sign-off. Stage 3 (x64 relocation and trampoline construction) should not begin
-until the owner reviews this report and accepts ADR-0004 or records an exception.
+Stage 2 satisfies the PRD section 12 checklist and acceptance criteria locally
+across all five presets (debug, release, shared, clang-cl, ASan) with format
+and tidy clean, dependency policy checks passing (local source, FetchContent
+fallback, invalid-source diagnostics), static and shared install plus external
+consumers green, and the fuzz harness passing under ASan. Toolset-14.44
+validation, clang-tidy 22.1.8 and hosted CI remain to be confirmed before
+owner sign-off. Stage 3 (x64 relocation and trampoline construction) should
+not begin until the owner reviews this report and accepts ADR-0004 or records
+an exception.
 
 ---
 

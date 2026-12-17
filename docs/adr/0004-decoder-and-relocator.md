@@ -309,3 +309,65 @@ work is not started.
    deterministic seeded fuzz harness (bounded iterations, replayable seed,
    canary guard buffers) are recorded in
    `docs/implementation/stage-reports/stage-2.md`.
+
+---
+
+## Stage 3 implementation notes (2026-12-17)
+
+Stage 3 implemented relocation and trampoline construction under the contract
+above. These notes record how the implementation resolved the open questions;
+no patch activation or hooking work was started.
+
+1. **Placement and Zydis confinement.** Relocation planning lives in
+   `src/instruction/relocation/` (`Relocation.hpp`, `X64Relocation.hpp`/`.cpp`,
+   `PlatformRelocation.cpp`, `CodeValidation.hpp`/`.cpp`) and trampoline
+   construction/lifetime in `src/trampoline/Trampoline.hpp`/`.cpp`. All are
+   internal (not installed). The decoder gained raw displacement offset/size
+   metadata for branch relative immediates and RIP/EIP-relative memory
+   operands; Zydis headers and types remain confined to
+   `src/platform/windows/x64/ZydisDecoder.cpp`.
+2. **Relocation rules.** Position-independent instructions copy verbatim.
+   `E8`/`E9`/`0F 8x` rel32 branches and calls are rewritten with recomputed
+   displacements; an unrepresentable displacement fails with
+   `RelocationOutOfRange` (403). Short `EB`/`7x` branches are preserved when
+   the relocated displacement still fits rel8 and otherwise promoted to
+   `E9`/`0F 8x` rel32 preserving the condition code; promotion is monotonic
+   and the layout is recomputed from scratch on each promotion, so internal
+   targets are recalculated against the final layout. The size budget is
+   `displaced_size * 3 + 5`. Loop/JRCXZ and decoder-unsupported patterns fail
+   with `RelocationUnsupportedPattern` (404); EIP-relative operands are
+   rejected. Internal targets map to relocated boundaries or the trailing
+   continuation; a mid-instruction target is rejected explicitly.
+3. **RIP-relative operands.** Rewritten against the trampoline instruction
+   end; out-of-range fails rather than truncating. Validation rejects any
+   unexpected RIP-relative operand left in a copied instruction.
+4. **Continuation and validation.** Every plan ends with a mandatory
+   `E9 rel32` transfer to `source + displaced_size`. `ValidateRelocationPlan`
+   re-decodes the full stream and checks layout, supported-ness, branch/RIP
+   targets, and the terminal transfer, failing with `CodeValidationFailed`
+   (800), `CodeMissingContinuation` (801), or `CodeInvalidTerminalFlow` (802).
+   Trampoline construction revalidates the complete generated stream before
+   publication.
+5. **Trampoline construction and lifetime.** `CreatePlatformTrampoline` reads
+   the displaced block through `MemoryOperations::Read` (extending only past
+   decoder-reported truncation), derives rel32 reachability bounds for both
+   the patch jump and the continuation transfer, allocates near the target
+   with `AllocateNear`, plans and validates, writes under a
+   `ChangeProtection` guard, restores protection, and flushes the instruction
+   cache. Target bytes are only read, never modified. `Trampoline` is a
+   move-only owning handle (`valid()`, `address()`, `size()`,
+   `target_address()`, `displaced_size()`, `continuation_offset()`,
+   `continuation_address()`, `Release()`).
+6. **Capability advertisement.** `Capability::InstructionRelocation` (bit 9)
+   is advertised on the supported configuration once relocation and
+   trampoline construction are implemented and tested, completing the
+   Stage 3 capability update in `platform::Capabilities()`.
+7. **Tests and evidence.** Byte-exact relocation unit tests (near/far,
+   internal/external, promotion, RIP-relative load/store, failures),
+   execution tests that run generated trampolines on controlled functions
+   (copy, RIP-relative load, internal branch, relative call), fake-backend
+   failure injection for trampoline construction (read/allocate/protect/
+   write/flush, out-of-range and undersized allocations, free-count
+   accounting), and a deterministic seeded bounded-input relocation fuzz
+   harness are recorded in
+   `docs/implementation/stage-reports/stage-3.md`.

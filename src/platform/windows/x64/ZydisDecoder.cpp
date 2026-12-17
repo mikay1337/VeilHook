@@ -128,6 +128,9 @@ auto TranslateOperand(const ZydisDecodedInstruction& instruction,
         out.memory.rip_relative = true;
         out.memory.absolute_address =
             AbsoluteTarget(instruction, source, address);
+        out.memory.displacement_offset = instruction.raw.disp.offset;
+        out.memory.displacement_size =
+            static_cast<std::uint8_t>(instruction.raw.disp.size / 8U);
         rip_relative = true;
       }
       break;
@@ -361,6 +364,16 @@ auto DecodeWithZydis(const ZydisDecoder& zydis,
           operand.immediate_is_relative)
       {
         decoded.branch.relative = true;
+        for (const auto& raw_imm : instruction.raw.imm)
+        {
+          if (raw_imm.is_relative != 0)
+          {
+            decoded.branch.displacement_offset = raw_imm.offset;
+            decoded.branch.displacement_size =
+                static_cast<std::uint8_t>(raw_imm.size / 8U);
+            break;
+          }
+        }
         // Recompute through Zydis for the signed relative displacement; the
         // project-owned output only carries the resolved target address.
         ZyanU64 target = 0;

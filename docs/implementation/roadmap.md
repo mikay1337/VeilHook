@@ -99,21 +99,27 @@ Stage 2 has not been pushed. Ready for Stage 3.
 
 ---
 
-## Stage 3 — x64 relocation and trampoline construction
+## Stage 3 - x64 relocation and trampoline construction
 
-- [ ] Relocate displaced instructions
-- [ ] Rewrite relative branches and calls
-- [ ] Rewrite RIP-relative operands or reject them
-- [ ] Handle internal branches within the displaced block
-- [ ] Append correct continuation transfer
-- [ ] Allocate trampoline/relay within reachability constraints
-- [ ] Validate generated code before publication
+Status: `[~]` implementation complete locally, owner review and hosted CI
+pending (2026-12-17). All local preset, format, tidy and install checks pass;
+no patching or hooking work was started.
+
+- [x] Relocate displaced instructions
+- [x] Rewrite relative branches and calls
+- [x] Rewrite RIP-relative operands or reject them
+- [x] Handle internal branches within the displaced block
+- [x] Append correct continuation transfer
+- [x] Allocate trampoline/relay within reachability constraints
+- [x] Validate generated code before publication
 
 **Acceptance criteria**
 
-- [ ] Relocation emits a validated trampoline or a precise failure.
-- [ ] Byte-exact unit tests and execution tests on controlled functions pass.
-- [ ] Trampoline lifetime is tested independently of patch activation.
+- [x] Relocation emits a validated trampoline or a precise failure.
+- [x] Byte-exact unit tests and execution tests on controlled functions pass.
+- [x] Trampoline lifetime is tested independently of patch activation.
+
+**Evidence:** [`docs/implementation/stage-reports/stage-3.md`](stage-reports/stage-3.md)
 
 ---
 

@@ -119,6 +119,13 @@ struct MemoryOperand
   // and is valid only when rip_relative is true.
   bool rip_relative = false;
   std::uint64_t absolute_address = 0;
+
+  // Location of the encoded displacement field within the instruction bytes
+  // (byte offset and size) for RIP/EIP-relative operands. Relocation validates
+  // this metadata before any rewrite; size is zero when the operand is not
+  // IP-relative.
+  std::uint8_t displacement_offset = 0;
+  std::uint8_t displacement_size = 0;
 };
 
 struct Operand
@@ -175,6 +182,11 @@ struct BranchInfo
 
   // Absolute target address for relative branches (address + length + disp).
   std::uint64_t target = 0;
+
+  // Location of the encoded relative displacement field within the instruction
+  // bytes (byte offset and size). Valid only when relative is true.
+  std::uint8_t displacement_offset = 0;
+  std::uint8_t displacement_size = 0;
 };
 
 //------------------------------------------------------------------------------

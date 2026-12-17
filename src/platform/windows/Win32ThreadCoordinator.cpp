@@ -107,8 +107,12 @@ auto ResolveWalkFrameChain() noexcept -> WalkFrameChainFn
   const HMODULE ntdll = ::GetModuleHandleW(L"ntdll.dll");
   if (ntdll == nullptr) { return nullptr; }
   FARPROC candidate = ::GetProcAddress(ntdll, "RtlWalkFrameChain");
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-  return reinterpret_cast<WalkFrameChainFn>(candidate);
+  // Via void*: FARPROC's generic signature mismatches every real prototype,
+  // and older clang-cl (VS-bundled, runners) errors on the direct cast under
+  // /WX (-Wcast-function-type-mismatch). The void* hop is the documented
+  // GetProcAddress idiom and names the intended signature at the last cast.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,bugprone-casting-through-void)
+  return reinterpret_cast<WalkFrameChainFn>(reinterpret_cast<void*>(candidate));
 }
 
 // True when the calling thread's own return-address chain passes through a

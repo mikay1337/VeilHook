@@ -486,6 +486,7 @@ auto BuildGeneratedCodeDetour(MemoryOperations& memory,
     context.displaced_source = trampoline.displaced_bytes();
     context.unsafe_mode = unsafe_mode;
 
+    // NOLINTNEXTLINE(modernize-use-designated-initializers)
     if (auto run = detail::RunCodeBuilderPass(
             context, base, request.code_callback_storage,
             request.invoke_code_callback, image, pass_result);

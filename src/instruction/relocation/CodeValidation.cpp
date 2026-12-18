@@ -586,6 +586,12 @@ struct Edge
 {
   EdgeKind kind = EdgeKind::FallOff;
   std::size_t target_index = 0;
+
+  // NOLINTNEXTLINE(modernize-use-designated-initializers)
+  constexpr Edge(EdgeKind edge_kind, std::size_t index) noexcept
+      : kind(edge_kind), target_index(index)
+  {
+  }
 };
 
 struct AnalysisOutcome
@@ -728,16 +734,16 @@ auto Propagate(const StreamAnalysis& stream,
       {
         if (branch.target == continuation)
         {
-          branch_edge = Edge{.kind = EdgeKind::ContinuationExit, .target_index = 0};
+          branch_edge = Edge{EdgeKind::ContinuationExit, 0};
         }
         else if (auto it = stream.offset_by_address.find(branch.target);
                  it != stream.offset_by_address.end())
         {
-          branch_edge = Edge{.kind = EdgeKind::Internal, .target_index = it->second};
+          branch_edge = Edge{EdgeKind::Internal, it->second};
         }
         else
         {
-          branch_edge = Edge{.kind = EdgeKind::ExternalExit, .target_index = 0};
+          branch_edge = Edge{EdgeKind::ExternalExit, 0};
         }
       }
       else if (branch.indirect)
@@ -748,11 +754,11 @@ auto Propagate(const StreamAnalysis& stream,
         {
           if (*target == continuation)
           {
-            branch_edge = Edge{.kind = EdgeKind::ContinuationExit, .target_index = 0};
+            branch_edge = Edge{EdgeKind::ContinuationExit, 0};
           }
           else
           {
-            branch_edge = Edge{.kind = EdgeKind::ExternalExit, .target_index = 0};
+            branch_edge = Edge{EdgeKind::ExternalExit, 0};
           }
         }
         else if (enforce_abi)
@@ -762,7 +768,7 @@ auto Propagate(const StreamAnalysis& stream,
         }
         else
         {
-          branch_edge = Edge{.kind = EdgeKind::ExternalExit, .target_index = 0};
+          branch_edge = Edge{EdgeKind::ExternalExit, 0};
         }
       }
     }

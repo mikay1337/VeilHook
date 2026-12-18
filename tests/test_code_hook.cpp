@@ -257,6 +257,7 @@ auto EmitImage(std::uint64_t base_address, std::uint64_t continuation_address,
 
   std::vector<std::byte> image;
   detail::CodePassResult result{};
+  // NOLINTNEXTLINE(modernize-use-designated-initializers)
   auto run = detail::RunCodeBuilderPass(
       context, base_address,
       reinterpret_cast<void*>(emit),  // NOLINT: function pointer IS storage
@@ -305,6 +306,7 @@ TEST_CASE("Stage 8: exact emitted bytes for AsmJit and hook helpers",
 
   // mov rax, 1337 ; ret (AsmJit 64-bit mov-imm: 48 C7 C0 imm32).
   {
+    // NOLINTNEXTLINE(modernize-use-designated-initializers)
     const auto bytes = EmitResult<0>(base, continuation, 0, displaced, false,
                                      [](CodeBuilder& code) -> void
                                      {
@@ -317,6 +319,7 @@ TEST_CASE("Stage 8: exact emitted bytes for AsmJit and hook helpers",
   }
   // xor eax, eax ; add eax, 5 ; ret (32-bit forms clear the suffix).
   {
+    // NOLINTNEXTLINE(modernize-use-designated-initializers)
     const auto bytes = EmitResult<0>(base, continuation, 0, displaced, false,
                                      [](CodeBuilder& code) -> void
                                      {
@@ -324,13 +327,15 @@ TEST_CASE("Stage 8: exact emitted bytes for AsmJit and hook helpers",
                                        (void)code.add(x86::eax, 5);
                                        code.ret();
                                      });
-    // 31 C0 (xor eax,eax) 83 C0 05 (add eax,5) C3 (ret) -- 6 bytes.
+    // 31 C0 (xor eax,eax) 83 C0 05 (add eax,5)
+    // C3 (ret) -- 6 bytes.
     const std::array<std::uint8_t, 6> expected = {0x31, 0xC0, 0x83,
                                                   0xC0, 0x05, 0xC3};
     CHECK(BytesEqual(bytes, expected));
   }
   // emit_jmp_to_original: E9 rel32 from base+5 to continuation.
   {
+    // NOLINTNEXTLINE(modernize-use-designated-initializers)
     const auto bytes = EmitResult<0>(base, continuation, 0, displaced, false,
                                      [](CodeBuilder& code) -> void
                                      { (void)code.emit_jmp_to_original(); });
@@ -344,6 +349,7 @@ TEST_CASE("Stage 8: exact emitted bytes for AsmJit and hook helpers",
   }
   // push rbx ; pop rbx ; ret (stack balanced, callee-saved restored).
   {
+    // NOLINTNEXTLINE(modernize-use-designated-initializers)
     const auto bytes = EmitResult<0>(base, continuation, 0, displaced, false,
                                      [](CodeBuilder& code) -> void
                                      {
@@ -356,6 +362,7 @@ TEST_CASE("Stage 8: exact emitted bytes for AsmJit and hook helpers",
   }
   // emit_relocated_code: inlines the displaced block (no continuation byte).
   {
+    // NOLINTNEXTLINE(modernize-use-designated-initializers)
     const auto bytes = EmitResult<0>(base, continuation, 0, displaced, false,
                                      [](CodeBuilder& code) -> void
                                      { (void)code.emit_relocated_code(); });

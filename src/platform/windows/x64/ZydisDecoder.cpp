@@ -161,9 +161,13 @@ auto ComputeWrittenGprs(
     mask |= bit(0) | bit(1) | bit(2) | bit(3);  // eax/ebx/ecx/edx_leaf
   }
   else if (mnemonic == ZYDIS_MNEMONIC_MUL || mnemonic == ZYDIS_MNEMONIC_DIV ||
-           mnemonic == ZYDIS_MNEMONIC_IDIV)
+           mnemonic == ZYDIS_MNEMONIC_IDIV ||
+           mnemonic == ZYDIS_MNEMONIC_RDTSC ||
+           mnemonic == ZYDIS_MNEMONIC_RDTSCP ||
+           mnemonic == ZYDIS_MNEMONIC_XGETBV ||
+           mnemonic == ZYDIS_MNEMONIC_XSETBV)
   {
-    // 8/16-bit forms write ax/dx:ax; covered regardless of width.
+    // eax/dx result (mul/div ax/dx:ax; rdtsc/xgetbv edx:eax).
     mask |= bit(0) | bit(2);
   }
   else if (mnemonic == ZYDIS_MNEMONIC_LODSB ||
@@ -190,16 +194,6 @@ auto ComputeWrittenGprs(
            mnemonic == ZYDIS_MNEMONIC_OUTSW || mnemonic == ZYDIS_MNEMONIC_OUTSD)
   {
     mask |= bit(6) | bit(7);  // rsi/rdi
-  }
-  else if (mnemonic == ZYDIS_MNEMONIC_RDTSC ||
-           mnemonic == ZYDIS_MNEMONIC_RDTSCP)
-  {
-    mask |= bit(0) | bit(2);
-  }
-  else if (mnemonic == ZYDIS_MNEMONIC_XGETBV ||
-           mnemonic == ZYDIS_MNEMONIC_XSETBV)
-  {
-    mask |= bit(0) | bit(2);
   }
   else if (instruction.meta.category == ZYDIS_CATEGORY_STRINGOP ||
            instruction.meta.category == ZYDIS_CATEGORY_IO ||

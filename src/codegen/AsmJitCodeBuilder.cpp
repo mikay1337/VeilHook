@@ -38,7 +38,7 @@ class LatchingErrorHandler final : public asmjit::ErrorHandler
 {
  public:
   void handle_error(asmjit::Error err, const char* /*message*/,
-                    asmjit::BaseEmitter* /*origin*/) override
+                    asmjit::BaseEmitter* /*origin*/) override  // NOLINT
   {
     if (first_error == asmjit::Error::kOk) { first_error = err; }
   }
@@ -75,8 +75,7 @@ struct CodeBuilder::Impl
   Error stored_error;
   bool relocated_emitted = false;
 
-  [[nodiscard]] auto Failure() const noexcept -> Error
-  { return stored_error; }
+  [[nodiscard]] auto Failure() const noexcept -> Error { return stored_error; }
 
   auto RecordAsmJitError(asmjit::Error err) noexcept -> asmjit::Error
   {
@@ -213,11 +212,10 @@ auto RunCodeBuilderPass(const CodeBuilderContext& context,
   asmjit::CodeHolder code;
   if (auto err = code.init(env, pass_base); err != asmjit::Error::kOk)
   {
-    (void)err;
-    return Fail(ErrorCode::CodeValidationFailed,
-                "code builder pass setup failed");
+    return Fail(ErrorCode::CodeValidationFailed, AsmJitErrorMessage(err));
   }
 
+  // NOLINTNEXTLINE(modernize-use-designated-initializers)
   CodeBuilder builder{code, context};
 
   if (!invoke(storage, builder))
@@ -225,9 +223,8 @@ auto RunCodeBuilderPass(const CodeBuilderContext& context,
     return Fail(ErrorCode::CodeValidationFailed,
                 "code hook callback threw during emission");
   }
-  if (!builder.error().IsOk())
+  if (const Error error = builder.error(); !error.IsOk())
   {
-    const Error error = builder.error();
     return Fail(error.Code(), error.Message().empty()
                                   ? "code builder emission failed"
                                   : error.Message().data());

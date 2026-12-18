@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <vector>
@@ -554,9 +555,9 @@ inline auto MemoryOperations::ChangeProtection(std::uintptr_t address,
       {
         bool rollback_failed = false;
         std::uint32_t rollback_platform_code = 0;
-        for (auto it = applied.rbegin(); it != applied.rend(); ++it)
+        for (auto& entry : std::ranges::reverse_view(applied))
         {
-          auto rollback = Protect(it->address, it->size, it->previous);
+          auto rollback = Protect(entry.address, entry.size, entry.previous);
           if (!rollback)
           {
             if (!rollback_failed)

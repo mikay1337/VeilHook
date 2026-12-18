@@ -206,7 +206,7 @@ TEST_CASE("Stage 9: read-only full-context callback observes entry registers",
                    .patch_with_cold()
                    .jump_with_inline()
                    .target(CreateRegisterHook(
-                       [&seen_rcx, &seen_rdx, &seen_rip](const Reg& reg)
+                       [&seen_rcx, &seen_rdx, &seen_rip](const Reg& reg) -> void
                        {
                          seen_rcx.store(reg.rcx().value());
                          seen_rdx.store(reg.rdx().value());
@@ -246,7 +246,7 @@ TEST_CASE("Stage 9: mutable full-context callback writes back on restore",
                    .patch_with_cold()
                    .jump_with_inline()
                    .target(CreateRegisterHook(
-                       [](const Reg& reg, RegMutable& mutable_reg)
+                       [](const Reg& reg, RegMutable& mutable_reg) -> void
                        {
                          // Mix: observe through the read-only view, mutate
                          // through the mutable view. Both views map to the
@@ -277,13 +277,13 @@ TEST_CASE("Stage 9: mutable single-parameter Reg& form (PRD §6.6 example)",
   auto code = CodeAdd();
   auto source = MakeSource(memory, code);
 
-  auto built =
-      HookBuilder{}
-          .source<int (*)(int, int)>(source.address)
-          .patch_with_cold()
-          .jump_with_inline()
-          .target(CreateRegisterHook([](RegMutable& reg) { reg.rcx() = 7; }))
-          .build();
+  auto built = HookBuilder{}
+                   .source<int (*)(int, int)>(source.address)
+                   .patch_with_cold()
+                   .jump_with_inline()
+                   .target(CreateRegisterHook([](RegMutable& reg) -> void
+                                              { reg.rcx() = 7; }))
+                   .build();
   REQUIRE(built.has_value());
   const HookId id = *built;
   REQUIRE(EnableHook(id).has_value());
@@ -302,22 +302,23 @@ TEST_CASE("Stage 9: individual register proxies (mutable and const)",
   REQUIRE(CallAdd(source.address, 20, 22) == 42);
 
   std::atomic<std::uint64_t> seen_rdx{0};
-  auto built = HookBuilder{}
-                   .source<int (*)(int, int)>(source.address)
-                   .patch_with_cold()
-                   .jump_with_inline()
-                   .target(CreateRegisterHook(
-                       [&seen_rdx](RegRaxMutable& rax, const RegRdx& rdx_ref)
-                       {
-                         seen_rdx.store(rdx_ref.value());
-                         rax = 500;  // mutable rax is restored, then the
-                                     // displaced block overwrites eax from
-                                     // ecx anyway; the observable effect is
-                                     // via rcx below in other tests. Here rax
-                                     // writeback must simply not corrupt the
-                                     // return path.
-                       }))
-                   .build();
+  auto built =
+      HookBuilder{}
+          .source<int (*)(int, int)>(source.address)
+          .patch_with_cold()
+          .jump_with_inline()
+          .target(CreateRegisterHook(
+              [&seen_rdx](RegRaxMutable& rax, const RegRdx& rdx_ref) -> void
+              {
+                seen_rdx.store(rdx_ref.value());
+                rax = 500;  // mutable rax is restored, then the
+                            // displaced block overwrites eax from
+                            // ecx anyway; the observable effect is
+                            // via rcx below in other tests. Here rax
+                            // writeback must simply not corrupt the
+                            // return path.
+              }))
+          .build();
   REQUIRE(built.has_value());
   const HookId id = *built;
   REQUIRE(EnableHook(id).has_value());
@@ -348,7 +349,7 @@ TEST_CASE("Stage 9: all documented GPRs are saved (read-only observation)",
           .jump_with_inline()
           .target(CreateRegisterHook(
               [&seen_rcx, &seen_rdx, &seen_r8, &seen_r9,
-               &seen_rsp](const Reg& reg)
+               &seen_rsp](const Reg& reg) -> void
               {
                 seen_rcx.store(reg.rcx().value());
                 seen_rdx.store(reg.rdx().value());
@@ -389,7 +390,7 @@ TEST_CASE("Stage 9: flags are saved and observable; mutation affects resume",
                    .patch_with_cold()
                    .jump_with_inline()
                    .target(CreateRegisterHook(
-                       [&seen_zero](const Reg& reg, RegMutable& mut)
+                       [&seen_zero](const Reg& reg, RegMutable& mut) -> void
                        {
                          seen_zero.store(reg.flags().zero());
                          // Set ZF in the saved flags; the displaced block
@@ -422,7 +423,7 @@ TEST_CASE("Stage 9: xmm0 is saved and mutable (FP argument register)",
                    .patch_with_cold()
                    .jump_with_inline()
                    .target(CreateRegisterHook(
-                       [](const Reg& reg, RegMutable& mut)
+                       [](const Reg& reg, RegMutable& mut) -> void
                        {
                          const auto bytes = reg.xmm(0);
                          double value = 0.0;
@@ -460,7 +461,7 @@ TEST_CASE("Stage 9: register preservation across a read-only callback",
           .patch_with_cold()
           .jump_with_inline()
           .target(CreateRegisterHook(
-              [](const Reg& /*reg*/)
+              [](const Reg& /*reg*/) -> void
               {
                 // Clobber caller-saved state heavily; the detour must
                 // restore every documented register before resuming.
@@ -495,7 +496,7 @@ TEST_CASE("Stage 9: disable stops register dispatches; re-enable resumes",
                    .patch_with_cold()
                    .jump_with_inline()
                    .target(CreateRegisterHook(
-                       [&calls](RegMutable& reg)
+                       [&calls](RegMutable& reg) -> void
                        {
                          calls.fetch_add(1);
                          reg.rcx() = 1000;
@@ -533,7 +534,7 @@ TEST_CASE("Stage 9: multiple threads dispatch concurrently",
                    .patch_with_cold()
                    .jump_with_inline()
                    .target(CreateRegisterHook(
-                       [&calls](const Reg& reg)
+                       [&calls](const Reg& reg) -> void
                        {
                          calls.fetch_add(1);
                          (void)reg.rcx().value();
@@ -551,7 +552,7 @@ TEST_CASE("Stage 9: multiple threads dispatch concurrently",
   for (int t = 0; t < kThreads; ++t)
   {
     threads.emplace_back(
-        [&source, &failures]()
+        [&source, &failures]() -> void
         {
           for (int i = 0; i < kCallsPerThread; ++i)
           {
@@ -586,7 +587,7 @@ TEST_CASE("Stage 9: nested dispatch (callback re-enters the hooked target)",
                    .patch_with_cold()
                    .jump_with_inline()
                    .target(CreateRegisterHook(
-                       [&target, &depth](const Reg& reg)
+                       [&target, &depth](const Reg& reg) -> void
                        {
                          // Once, re-enter the hooked target from inside the
                          // callback: a fresh detour (fresh frame) must save
@@ -617,12 +618,13 @@ TEST_CASE("Stage 9: GetOriginal still resolves for a register hook",
   auto code = CodeAdd();
   auto source = MakeSource(memory, code);
 
-  auto built = HookBuilder{}
-                   .source<int (*)(int, int)>(source.address)
-                   .patch_with_cold()
-                   .jump_with_inline()
-                   .target(CreateRegisterHook([](const Reg& /*reg*/) {}))
-                   .build();
+  auto built =
+      HookBuilder{}
+          .source<int (*)(int, int)>(source.address)
+          .patch_with_cold()
+          .jump_with_inline()
+          .target(CreateRegisterHook([](const Reg& /*reg*/) -> void {}))
+          .build();
   REQUIRE(built.has_value());
   const HookId id = *built;
 
@@ -653,7 +655,7 @@ TEST_CASE("Stage 9: stack-argument function resumes with an intact frame",
           .patch_with_cold()
           .jump_with_inline()
           .target(CreateRegisterHook(
-              [](RegMutable& reg)
+              [](RegMutable& reg) -> void
               {
                 // Mutate a stack-argument register (r8 = 3rd argument):
                 // sum becomes a0+a1+100+a3+a4+a5.

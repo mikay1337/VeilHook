@@ -178,14 +178,26 @@ All commands run locally (under `vcvars64.bat` where needed):
   designated-initializer, branch-clone, redundant-`typename`, and
   suspicious-argument findings. (The header-guard finding on the
   *generated* `Config.hpp` is the known Stage 7/8 disposition.)
+- **First hosted run exposed a local-coverage gap (fixed after).** Run
+  `50341258726` on `0e32edf` failed 8/9 — all five build presets,
+  clang-format, and both gates passed, but the `clang-tidy` job failed:
+  my local tidy pass had covered only the touched library sources,
+  while CI lints every `src/**/*.cpp` and `tests/**/*.cpp`. The 14
+  findings were `modernize-use-trailing-return-type` on lambdas in
+  `tests/test_register_hook.cpp`. Fixed by adding `-> void` trailing
+  return types; the full CI invocation (39 files, debug database,
+  project-header filter) is now locally clean (0 findings) and was
+  used for the re-verification above.
 - `git diff --check`: clean (line-ending warnings only).
 
 ---
 
 ## 6. Unresolved items
 
-- **Hosted CI pending at time of writing** — see the commit that adds
-  this report; the run result is recorded in the follow-up commit.
+- **Hosted run `50341258726` (`0e32edf`) failed on `clang-tidy` only**
+  (8/9 jobs green; see §5). The tidy findings are fixed in the follow-up
+  commit and re-verified locally with CI's exact invocation; the
+  confirmatory hosted run is recorded in §7.
 - **Owner sign-off pending.** ADR-0016 is Accepted (owner approval
   2026-12-18, §4); Stage 9 is signed off when the owner confirms on the
   evidence above (§4–§5).

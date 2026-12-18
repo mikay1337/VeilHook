@@ -277,8 +277,8 @@ enum class SafetyMode : std::uint8_t
 
 enum class PatchKind : std::uint8_t
 {
-  Cold,
-  PageTrap,
+  Cold = 0,
+  PageTrap = 1,
   // Deprecated Stage 7 alias (ADR-0013 §9): patch_with_hotpatch() now
   // selects PageTrap; this enumerator is retained for one stage.
   Hotpatch = PageTrap,

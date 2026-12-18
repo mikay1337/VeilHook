@@ -10,7 +10,8 @@
   original-instruction handling; process VEH + single `0xCC` trap mechanism;
   Stage 11 scope: `CurrentThread` only, enable captures the owner thread and
   lifecycle calls may come from any thread, optional `breakpoint_size`
-  selector); Stage 10 signed off by the owner on 2026-12-19
+  selector); Stage 10 signed off by the owner on 2026-12-19; Stage 11 signed
+  off by the owner on 2026-12-19
 
 ## 1. Context
 
@@ -301,7 +302,8 @@ on `82615d0` passed 9/9.
 
 Stage 11 owner selections were approved on 2026-12-19 (`CurrentThread` only,
 enable captures the owner and lifecycle calls may come from any thread,
-optional `breakpoint_size` selector). Implemented in
+optional `breakpoint_size` selector); Stage 11 is signed off by the owner on
+2026-12-19. Implemented in
 `include/VeilHook/Breakpoint.hpp`, `include/VeilHook/Hook.hpp`,
 `src/breakpoint/HardwareBreakpointBackend.hpp`,
 `src/breakpoint/BreakpointRegistry.{hpp,cpp}`,
@@ -315,5 +317,4 @@ exhaustion and reuse, per-thread isolation/no inheritance/exited owner,
 cross-thread disable, self-disable from callback, in-flight removal deferral,
 unrelated single-step pass-through) and
 `docs/implementation/stage-reports/stage-11.md`. Hosted CI run `50387808507`
-on `8224cd4` passed 9/9. Stage 11 implementation sign-off is recorded in the
-stage report after owner review.
+on `8224cd4` passed 9/9.

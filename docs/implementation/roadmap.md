@@ -337,13 +337,13 @@ debugger arbitration beyond VEH chain order, unload/teardown lifecycle.
 
 ## Stage 11 — Hardware breakpoint
 
-Status: `[~]` implementation complete; owner sign-off pending. ADR-0010
-Stage 11 decisions accepted by owner (2026-12-19): `CurrentThread` only;
+Status: `[x]` complete and signed off by owner (2026-12-19). ADR-0010 is
+**Accepted** (Stage 11 selections: `CurrentThread` only;
 `build()` reserves without touching debug registers, `EnableBreakpoint` arms
 the calling thread and captures the owner handle, `DisableBreakpoint`/
 `RemoveBreakpoint` work from any thread and handle an exited owner; optional
-`breakpoint_size` selector (data widths 1/2/4/8, default 1, naturally
-aligned; Execute requires 1). Implemented on `v2`:
+`breakpoint_size` selector — data widths 1/2/4/8, default 1, naturally
+aligned, Execute requires 1). Implemented on `v2`:
 `include/VeilHook/Breakpoint.hpp`, `include/VeilHook/Hook.hpp`,
 `src/breakpoint/HardwareBreakpointBackend.hpp`,
 `src/breakpoint/BreakpointRegistry.{hpp,cpp}`,
@@ -368,7 +368,7 @@ foreign debug-register preservation/arbitration, unload/teardown lifecycle.
 - [x] Thread scope is explicit.
 - [x] Exhaustion returns a useful error.
 
-**Evidence:** [`docs/implementation/stage-reports/stage-11.md`](stage-reports/stage-11.md)
+**Evidence:** [`docs/implementation/stage-reports/stage-11.md`](stage-reports/stage-11.md) — signed off by owner 2026-12-19; ADR-0010 Accepted; hosted CI run `50387808507` passed 9/9.
 
 ---
 

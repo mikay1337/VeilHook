@@ -1,8 +1,8 @@
 # Stage 11 — Hardware breakpoint
 
-- Status: **implementation complete; owner sign-off pending** — ADR-0010
-  Stage 11 decisions accepted by the owner (recorded below and in ADR-0010
-  §1, §2.3, §5).
+- Status: **complete and signed off by owner (2026-12-19)** — ADR-0010 is
+  **Accepted** (Stage 11 decisions recorded below and in ADR-0010 §1, §2.3,
+  §5).
 - Date: 2026-12-19
 - Branch: `v2` @ `8224cd4` (Stage 10 baseline `f4caf1b`); hosted CI run
   `50387808507` passed 9/9 (see §7).
@@ -198,8 +198,8 @@ All commands run locally (under `vcvars64.bat` where needed):
 
 ## 6. Unresolved items
 
-- **Owner sign-off pending.** ADR-0010 Stage 11 decisions are accepted by the
-  owner's selections; Stage 11 final review/sign-off remains.
+- **Owner sign-off — granted 2026-12-19.** ADR-0010 is Accepted (see its
+  §5); Stage 11 is signed off on the evidence above (§4–§5, §7).
 - **`AllThreads`/process-wide scope is not implemented.** Hardware scope is
   explicit `CurrentThread` only; `AllThreads` and the unset default return
   `BreakpointScopeUnsupported`. New threads do not inherit breakpoints. A

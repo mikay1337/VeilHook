@@ -198,6 +198,11 @@ completion/retry API, and batch failing-`HookId` reporting in `Error`.
 
 ## Stage 6 — Capturing lambda, HookContext, and single-hook callback lifetime
 
+Status: `[x]` complete and signed off by owner (2026-12-18). ADR-0008 and
+ADR-0012 are **Accepted** (owner approval 2026-12-18). Implemented
+(`6972266`, pushed with the Stage 5 sign-off `cbf36ae`); hosted CI run
+`50192567321` on `6972266` passed all nine jobs (see the Stage 6 report §7).
+
 - [x] Capturing lambda ownership
 - [x] `HookContext<Fn>` with `call_original()` (no `call_next()`; no chains)
 - [x] In-flight callback and trampoline lifetime across callback-bound paths (no self-disable API: lifecycle transactions never run on a dispatching thread; `RemoveHook` defers via `ReclamationDeferred` while in flight, caller retries)

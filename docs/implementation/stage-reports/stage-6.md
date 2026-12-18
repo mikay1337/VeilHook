@@ -1,10 +1,12 @@
 # Stage 6 — Capturing lambda, `HookContext`, and single-hook callback lifetime
 
-- Status: **complete (owner sign-off pending)**
+- Status: **complete and signed off by owner (2026-12-18)** — ADR-0008 and
+  ADR-0012 are **Accepted** (owner approval 2026-12-18)
 - Date: 2026-12-18
 - Branch: `v2` (based on Stage 5 sign-off `cbf36ae`, which is ahead of
   `origin/v2` and pushed together with this stage). Implementation and this
-  report are pushed in one commit; hosted CI is expected on that push (see §7).
+  report are pushed in one commit (`6972266`); hosted CI run `50192567321`
+  on that commit passed all nine jobs (see §7).
 - Scope: PRD §12 Stage 6 (§6.4, §8.1, §11.2) only. ADR-0008 and ADR-0012 are
   **Accepted** (owner approval 2026-12-18); ADR-0007 and ADR-0009 remain
   **Rejected** intact. No hotpatch (Stage 7), no code/register/breakpoint
@@ -190,9 +192,8 @@ All commands were run locally (under `VsDevCmd.bat` where needed):
 
 ## 6. Unresolved items
 
-- Owner sign-off for Stage 6 is pending; this report is written in the same
-  form as the Stage 5 report so sign-off can be recorded with the hosted CI
-  result (§7).
+- **Owner sign-off — granted 2026-12-18.** Stage 6 is signed off on the
+  evidence in §4–§5 and the hosted CI result (§7).
 - Batch callers cannot identify the failing `HookId` in the existing `Error`
   shape (first error's code/message only) — unchanged from Stage 5.
   Indeterminate transaction outcomes still quarantine the entry with no
@@ -207,6 +208,8 @@ All commands were run locally (under `VsDevCmd.bat` where needed):
 
 ## 7. Hosted CI final conclusion
 
-Pending. This report, the Stage 6 implementation, and the outstanding Stage 5
-sign-off commit are pushed together; the hosted CI verdict for this push will
-be recorded here at sign-off, following the Stage 5 pattern.
+**Passed.** Run `50192567321` on `6972266` (branch `v2`), pushed together
+with the Stage 5 sign-off commit: all five build presets
+(`msvc-x64-debug`, `msvc-x64-release`, `msvc-x64-shared`,
+`clang-cl-x64-debug`, `msvc-x64-asan`), clang-format, clang-tidy, `gate`,
+and `gate-x86` — 9/9 jobs green.

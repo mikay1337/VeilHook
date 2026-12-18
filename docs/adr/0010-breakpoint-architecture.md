@@ -314,5 +314,6 @@ alignment, execute and data triggers across widths, read/write, slot
 exhaustion and reuse, per-thread isolation/no inheritance/exited owner,
 cross-thread disable, self-disable from callback, in-flight removal deferral,
 unrelated single-step pass-through) and
-`docs/implementation/stage-reports/stage-11.md`. Stage 11 implementation
-sign-off is recorded in the stage report after owner review.
+`docs/implementation/stage-reports/stage-11.md`. Hosted CI run `50387808507`
+on `8224cd4` passed 9/9. Stage 11 implementation sign-off is recorded in the
+stage report after owner review.

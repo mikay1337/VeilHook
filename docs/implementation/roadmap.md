@@ -353,7 +353,8 @@ aligned; Execute requires 1). Implemented on `v2`:
 `Capability::HardwareBreakpoint` advertised on the supported configuration;
 `Capability::MidHook` remains absent. Verified: all five presets build and
 pass `ctest` (22–23 suites), Stage 11 suite 11 cases / 186 assertions,
-`clang-format` clean, `clang-tidy` (CI invocation) clean. Deferred:
+`clang-format` clean, `clang-tidy` (CI invocation) clean; hosted CI run
+`50387808507` passed 9/9 on `v2` @ `8224cd4`. Deferred:
 `AllThreads`/process-wide hardware scope and new-thread registration policy,
 foreign debug-register preservation/arbitration, unload/teardown lifecycle.
 

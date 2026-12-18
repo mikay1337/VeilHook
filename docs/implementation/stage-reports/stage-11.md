@@ -4,7 +4,8 @@
   Stage 11 decisions accepted by the owner (recorded below and in ADR-0010
   §1, §2.3, §5).
 - Date: 2026-12-19
-- Branch: `v2` (Stage 10 baseline `f4caf1b`); hosted CI pending (see §7).
+- Branch: `v2` @ `8224cd4` (Stage 10 baseline `f4caf1b`); hosted CI run
+  `50387808507` passed 9/9 (see §7).
 - Scope: PRD §6.8 hardware-breakpoint surface and §12 Stage 11 only.
   Per-thread Windows x64 debug-register trigger; no process-wide/`AllThreads`
   coverage, no new-thread registration policy, no foreign debug-register
@@ -223,4 +224,10 @@ All commands run locally (under `vcvars64.bat` where needed):
 
 ## 7. Hosted CI final conclusion
 
-Pending commit and push; filled in after the hosted run completes.
+**Passed.** Run `50387808507` on `8224cd4` (branch `v2`): all five presets
+(`msvc-x64-debug`, `msvc-x64-release`, `msvc-x64-shared`,
+`clang-cl-x64-debug`, `msvc-x64-asan`), `clang-format`, `clang-tidy`,
+`unsupported configurations are rejected`, and
+`x86 is rejected, opt-in does not claim support` — 9/9 jobs green. The
+clang-tidy job ran CI's full `src` + `tests` invocation over the debug and
+shared compile databases and passed with no findings.

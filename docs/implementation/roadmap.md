@@ -215,14 +215,35 @@ completion/retry API, and batch failing-`HookId` reporting in `Error`.
 
 ## Stage 7 — Safe hotpatch strategy
 
-- [ ] Detect and validate hotpatch-compatible layouts
-- [ ] Hotpatch transaction for proven layouts only
-- [ ] Coldpatch remains an independent path
+Status: `[x]` complete and signed off by owner (2026-12-18). ADR-0013 is
+**Accepted** (`Owner approval: approved (2026-12-18)`); the strategy is the
+PAGE_READWRITE + VEH page-trap (`PatchKind::PageTrap`), still gated at the
+public surface (`Capability::PageTrapPatching` not advertised).
+Implemented (commits `463321f`, `a044fbb`, `d934077`, `1b47179`):
+`src/patch/PageTrap.{hpp,cpp}` (page registry, protection manager,
+epoch/waiter reclamation), `src/platform/windows/Win32PageTrap.cpp` (VEH
+handler, TLS-parked execution gate), `BuildPageTrapPlan` + transaction
+integration (arm before revalidate, resolve before publish), deprecated
+`patch_with_hotpatch()` alias for `patch_with_page_trap()`. Verified:
+all five presets build and pass `ctest` (18–19 suites), Stage 7 suite
+14 cases / 284 assertions, `clang-format` clean, `clang-tidy` clean
+locally. Hosted CI run `50289579817` on `d934077` passed all five
+presets, clang-format, and both negative-gate jobs; its clang-tidy job
+failed on one readability finding fixed in `1b47179` — hosted rerun
+pending. Deferred: public exposure of the strategy, handler unload
+lifecycle, multi-runtime VEH ownership, thread churn (see the Stage 7
+report §6). Coldpatch remains an independent path.
+
+- [x] Detect and validate hotpatch-compatible layouts
+- [x] Hotpatch transaction for proven layouts only
+- [x] Coldpatch remains an independent path
 
 **Acceptance criteria**
 
-- [ ] Hotpatch is never selected for an unverified layout.
-- [ ] `patch_with_hotpatch()` fails clearly when preconditions are absent.
+- [x] Hotpatch is never selected for an unverified layout.
+- [x] `patch_with_hotpatch()` fails clearly when preconditions are absent.
+
+**Evidence:** [`docs/implementation/stage-reports/stage-7.md`](stage-reports/stage-7.md)
 
 ---
 

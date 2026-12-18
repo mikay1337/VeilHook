@@ -1,12 +1,17 @@
 # Stage 7 — ADR-0013 PAGE_READWRITE + VEH page-trap patching (gated)
 
-- Status: **implementation complete and locally verified; NOT signed off —
-  ADR-0013 remains Proposed (owner approval pending) and the strategy is
-  deliberately not exposed as supported**
+- Status: **complete and signed off by owner (2026-12-18)** — ADR-0013 is
+  **Accepted**; the strategy remains deliberately gated at the public
+  surface (see §6)
 - Date: 2026-12-18
-- Branch: `v2` @ `463321f` (local only; **not pushed** — see §6). The
-  earlier patch-above implementation was superseded and is not in this
-  history as the Stage 7 strategy.
+- Branch: `v2` @ `463321f` (implementation), `a044fbb` (this report),
+  `d934077` (audit fixes + examples), `1b47179` (tidy fix, local only).
+  Hosted CI run `50289579817` on `d934077` passed all five build
+  presets, clang-format, and both negative-gate jobs; its clang-tidy
+  job failed on one readability finding fixed in `1b47179` (local tidy
+  exit 0; hosted rerun pending — see §7). The earlier patch-above
+  implementation was superseded and is not in this history as the
+  Stage 7 strategy.
 - Scope: ADR-0013 only. No Unsafe mode, no code/register/breakpoint
   targets, no chains/`call_next()`, no automatic fallback to
   patch-above or coldpatch, no post-snapshot thread guarantees beyond
@@ -213,12 +218,17 @@ All commands run locally (under `vcvarsall.bat x64` where needed):
 
 ## 6. Unresolved items
 
-- **ADR-0013 is Proposed; owner approval pending.** The strategy stays
-  gated: `Capability::PageTrapPatching` is not advertised and
+- **ADR-0013 is Accepted (owner approval 2026-12-18); the strategy stays
+  gated.** `Capability::PageTrapPatching` is not advertised and
   `PatchKind::PageTrap` builds fail explicitly. Exposure is a one-line
-  capability flip after approval — not done here.
-- **Commit is local only.** `463321f` is not pushed (owner decision).
-  Hosted CI is therefore unverified and must not be claimed.
+  capability flip once the residual §8 gaps below are closed — not done
+  here, and acceptance does not claim those gaps are closed.
+- **Hosted CI is verified for `d934077` except clang-tidy.** Run
+  `50289579817` passed all five build presets, clang-format, and both
+  negative-gate jobs; the clang-tidy job failed on one
+  `readability-enum-initial-value` finding in `Hook.hpp`, fixed locally
+  in `1b47179` (local tidy exit 0 on both database invocations). The
+  hosted rerun on `1b47179` is pending (not pushed).
 - **Live failure-stub death is covered by construction, not by a crash
   test.** A thread released through `Failed` hits the `ud2` stub and
   kills the test process by design; the suite proves the state
@@ -248,7 +258,14 @@ All commands run locally (under `vcvarsall.bat x64` where needed):
 
 ## 7. Hosted CI final conclusion
 
-Pending. This report and the Stage 7 implementation are committed
-locally (`463321f`) and deliberately not pushed. When the owner pushes,
-the hosted CI verdict for that push will be recorded here, following
-the Stage 5/6 pattern. No CI result is claimed by this report.
+Run `50289579817` on `d934077` (https://github.com/mikay1337/VeilHook/actions/runs/50289579817):
+all five build presets (msvc-x64-debug, msvc-x64-release,
+msvc-x64-shared incl. export, clang-cl-x64-debug, msvc-x64-asan),
+clang-format, and both negative-gate jobs **passed**; the clang-tidy
+job **failed** (exit code 1) on a single finding —
+`readability-enum-initial-value` on `PatchKind` in
+`include/VeilHook/Hook.hpp` — reproduced locally with the exact CI
+invocation and fixed in `1b47179` by giving `Cold`/`PageTrap` explicit
+values (local clang-tidy exit 0 on both the debug- and
+shared-database invocations). The hosted rerun on `1b47179` is pending
+push; no green hosted tidy is claimed until it runs.

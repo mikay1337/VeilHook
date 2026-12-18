@@ -1,9 +1,10 @@
 # ADR-0013 — PAGE_READWRITE + VEH Page-Trap Patching
 
-- Status: **Proposed**
+- Status: **Accepted**
 - Date: 2026-12-18
+- Last revised: 2026-12-18
 - Stage: 7
-- Owner approval: pending
+- Owner approval: approved (2026-12-18)
 
 ## 1. Context
 
@@ -378,6 +379,19 @@ These questions must be answered before declaring the execution-recovery archite
 
 ## 12. Approval
 
-This ADR remains Proposed until owner approval.
-
-Approval of this ADR authorizes the architecture direction and investigation. It does not waive the requirement to prove execution-gate safety before production support.
+Accepted by the owner on 2026-12-18, with Stage 7 signed off the same day.
+The PAGE_READWRITE + VEH page-trap strategy is implemented in
+`src/patch/PageTrap.{hpp,cpp}` (page registry and protection manager),
+`src/platform/windows/Win32PageTrap.cpp` (VEH handler and execution
+gate), and the `PatchTransaction`/`HookRegistry` integration; the
+superseded patch-above layout is removed from the strategy. Hosted CI
+run `50289579817` on `d934077` passed all five build presets,
+clang-format, and both negative-gate jobs; its clang-tidy job failed on
+one readability finding, fixed locally in `1b47179` (explicit
+`PatchKind` enumerator values, local tidy exit 0) and pending a rerun.
+Evidence: `docs/implementation/stage-reports/stage-7.md`. The strategy
+remains GATED at the public surface (`Capability::PageTrapPatching` not
+advertised; `patch_with_page_trap()`/`patch_with_hotpatch()` refused)
+until the ExecutionGate safety proof's residual limitations (§8 gaps:
+unload lifecycle, multi-runtime ownership, thread churn) are closed —
+acceptance authorizes the architecture, not automatic exposure.

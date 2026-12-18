@@ -1,15 +1,21 @@
 //==============================================================================
-// Stage 10 software-breakpoint registry and lifecycle (PRD §6.8, §12 Stage
-// 10; ADR-0010).
+// Stage 10-11 breakpoint registry and lifecycle (PRD §6.8, §12 Stages 10-11;
+// ADR-0010). Software uses 0xCC traps plus a trampoline; hardware programs
+// per-thread debug registers (CurrentThread scope only, no patch/trampoline).
 //
 // Entry states:
-//   Prepared    -- reserved by build(); trampoline prepared; site unpatched.
-//   Enabled     -- the 0xCC byte is written, verified and published.
-//   Retired     -- Disable/Remove restored the original byte and retired the
-//                  slot from handler lookup; ownership is retained until the
-//                  handler epoch and trampoline range are proven quiescent
-//                  (RemoveBreakpoint retries reclamation).
-//   Quarantined -- an indeterminate byte-write/coordination outcome;
+//   Prepared    -- reserved by build(); for software the trampoline is
+//                  prepared and the site is unpatched; for hardware no debug
+//                  register has been touched.
+//   Enabled     -- software: the 0xCC byte is written, verified and published;
+//                  hardware: the owning thread's DR slot is programmed and
+//                  published.
+//   Retired     -- Disable/Remove disarmed the trigger and retired the slot
+//                  from handler lookup; ownership is retained until the
+//                  handler epoch (and, for software, the trampoline range)
+//                  are proven quiescent (RemoveBreakpoint retries
+//                  reclamation).
+//   Quarantined -- an indeterminate disarm/program/coordination outcome;
 //                  ownership is retained and never silently released.
 //
 // Locking: every public transition holds the registry mutex for its whole
@@ -92,6 +98,15 @@ struct BreakpointEntry
   std::size_t registry_index = 0;
   std::unique_ptr<void, BundleDeleter> bundle;
   std::size_t instruction_length = 0;
+
+  // Hardware-only fields. The owning-thread handle is kept while enabled and
+  // released on disable/remove/reset. `hardware_slot` is the DR0-DR3 index
+  // while enabled, -1 when not armed.
+  TriggerKind trigger = TriggerKind::Software;
+  BreakpointType hardware_type = BreakpointType::Execute;
+  std::uint8_t hardware_size = 1;
+  HardwareThreadIdentity hardware_owner{};
+  std::int8_t hardware_slot = -1;
 };
 
 // Writes one byte under an explicit protection guard (change -> write ->
@@ -194,8 +209,27 @@ struct BreakpointRegistry::Impl
   std::unique_ptr<MemoryOperations> memory_override;
   std::unique_ptr<InstructionDecoder> decoder_override;
   std::unique_ptr<ThreadCoordinator> coordinator_override;
+  std::unique_ptr<HardwareBreakpointBackend> hardware_override;
 
   BreakpointRegistry* owner = nullptr;
+
+  ~Impl()
+  {
+    for (auto& entry : entries)
+    {
+      if (entry.hardware_owner.handle != nullptr &&
+          hardware_override != nullptr)
+      {
+        hardware_override->ReleaseThread(entry.hardware_owner);
+      }
+    }
+  }
+
+  Impl() = default;
+  Impl(const Impl&) = delete;
+  auto operator=(const Impl&) -> Impl& = delete;
+  Impl(Impl&&) = delete;
+  auto operator=(Impl&&) -> Impl& = delete;
 
   [[nodiscard]] auto Find(BreakpointId id) noexcept -> BreakpointEntry*
   {
@@ -235,8 +269,229 @@ struct BreakpointRegistry::Impl
     return *coordinator_override;
   }
 
+  [[nodiscard]] auto Hardware() -> HardwareBreakpointBackend&
+  {
+    if (hardware_override == nullptr)
+    {
+      hardware_override = CreatePlatformHardwareBreakpointBackend();
+    }
+    return *hardware_override;
+  }
+
+  auto CollectHardwareProgramLocked(HardwareBreakpointBackend& hardware,
+                                    std::uint64_t owner_tid,
+                                    const BreakpointEntry* skip,
+                                    const BreakpointEntry* candidate,
+                                    std::int8_t candidate_slot,
+                                    HardwareDebugProgram& program) -> void
+  {
+    program = HardwareDebugProgram{};
+    for (auto& entry : entries)
+    {
+      if (entry.trigger != TriggerKind::Hardware ||
+          entry.state != BreakpointEntry::State::Enabled)
+      {
+        continue;
+      }
+      if (&entry == skip) { continue; }
+      if (entry.hardware_slot < 0 ||
+          entry.hardware_slot >=
+              static_cast<std::int8_t>(kHardwareDebugRegisterCount))
+      {
+        continue;
+      }
+      if (entry.hardware_owner.handle == nullptr ||
+          entry.hardware_owner.thread_id != owner_tid ||
+          hardware.IsThreadExited(entry.hardware_owner))
+      {
+        continue;
+      }
+      program.slots[static_cast<std::size_t>(
+          static_cast<unsigned char>(entry.hardware_slot))] =
+          HardwareDebugSlot{.enabled = true,
+                            .address = entry.slot->site_address,
+                            .type = entry.hardware_type,
+                            .size = entry.hardware_size};
+    }
+    if (candidate != nullptr && candidate_slot >= 0 &&
+        candidate_slot < static_cast<std::int8_t>(kHardwareDebugRegisterCount))
+    {
+      program.slots[static_cast<std::size_t>(
+          static_cast<unsigned char>(candidate_slot))] =
+          HardwareDebugSlot{.enabled = true,
+                            .address = candidate->slot->site_address,
+                            .type = candidate->hardware_type,
+                            .size = candidate->hardware_size};
+    }
+  }
+
+  auto ReapExitedHardwareOwnersLocked(HardwareBreakpointBackend& hardware)
+      -> void
+  {
+    // An exited thread's debug registers are gone. Clear the lock-free slot
+    // wiring so a later thread-id reuse can neither allocate the stale slot
+    // nor match the stale callback; the entry stays Enabled so a following
+    // Disable/Remove reports a graceful disarm rather than an unexpected
+    // state transition.
+    for (auto& entry : entries)
+    {
+      if (entry.trigger != TriggerKind::Hardware ||
+          entry.state != BreakpointEntry::State::Enabled ||
+          entry.hardware_owner.handle == nullptr ||
+          !hardware.IsThreadExited(entry.hardware_owner))
+      {
+        continue;
+      }
+      hardware.ReleaseThread(entry.hardware_owner);
+      if (entry.slot != nullptr)
+      {
+        entry.slot->armed.store(false, std::memory_order_release);
+        entry.slot->dispatching.store(false, std::memory_order_release);
+        entry.slot->owner_thread_id.store(0, std::memory_order_release);
+        entry.slot->hardware_slot.store(-1, std::memory_order_release);
+      }
+      entry.hardware_slot = -1;
+    }
+  }
+
+  auto EnableHardwareLocked(BreakpointEntry& entry) -> Result<void>
+  {
+    auto& hardware = Hardware();
+    ReapExitedHardwareOwnersLocked(hardware);
+    auto captured = hardware.CaptureCurrentThread();
+    if (!captured) { return std::unexpected(captured.error()); }
+    HardwareThreadIdentity thread_owner = *captured;
+
+    std::array<bool, kHardwareDebugRegisterCount> used{};
+    for (auto& other : entries)
+    {
+      if (&other == &entry || other.trigger != TriggerKind::Hardware ||
+          other.state != BreakpointEntry::State::Enabled)
+      {
+        continue;
+      }
+      if (other.hardware_slot < 0 ||
+          other.hardware_slot >=
+              static_cast<std::int8_t>(kHardwareDebugRegisterCount))
+      {
+        continue;
+      }
+      if (other.hardware_owner.handle == nullptr ||
+          other.hardware_owner.thread_id != thread_owner.thread_id ||
+          hardware.IsThreadExited(other.hardware_owner))
+      {
+        continue;
+      }
+      used[static_cast<std::size_t>(
+          static_cast<unsigned char>(other.hardware_slot))] = true;
+    }
+
+    std::int8_t slot = -1;
+    for (std::size_t index = 0; index < used.size(); ++index)
+    {
+      if (!used[index])
+      {
+        slot = static_cast<std::int8_t>(index);
+        break;
+      }
+    }
+    if (slot < 0)
+    {
+      hardware.ReleaseThread(thread_owner);
+      return Fail(ErrorCode::BreakpointSlotExhausted,
+                  "all four hardware debug registers on this thread are in "
+                  "use");
+    }
+
+    HardwareDebugProgram program{};
+    CollectHardwareProgramLocked(hardware, thread_owner.thread_id, nullptr,
+                                 &entry, slot, program);
+
+    // Publish the slot wiring before programming DR0-DR7: once
+    // SetThreadContext returns, the CPU can raise our single-step exception,
+    // and the handler must already recognize the slot.
+    entry.hardware_owner = thread_owner;
+    entry.hardware_slot = slot;
+    entry.slot->owner_thread_id.store(thread_owner.thread_id,
+                                      std::memory_order_release);
+    entry.slot->hardware_slot.store(slot, std::memory_order_release);
+    entry.slot->dispatching.store(true, std::memory_order_release);
+    entry.slot->armed.store(true, std::memory_order_release);
+
+    auto programmed = hardware.ProgramThread(thread_owner, program);
+    if (!programmed)
+    {
+      entry.slot->armed.store(false, std::memory_order_release);
+      entry.slot->dispatching.store(false, std::memory_order_release);
+      entry.slot->hardware_slot.store(-1, std::memory_order_release);
+      entry.slot->owner_thread_id.store(0, std::memory_order_release);
+      entry.hardware_owner = {};
+      entry.hardware_slot = -1;
+      hardware.ReleaseThread(thread_owner);
+      return std::unexpected(programmed.error());
+    }
+
+    entry.state = BreakpointEntry::State::Enabled;
+    return Ok();
+  }
+
+  auto DisableHardwareLocked(BreakpointEntry& entry) -> Result<void>
+  {
+    auto& slot = *entry.slot;
+    auto& hardware = Hardware();
+
+    // Stop dispatching new callbacks first. A hit that races the debug
+    // register clear is still claimed via the armed slot and skips the
+    // callback (disable-window semantics).
+    slot.dispatching.store(false, std::memory_order_release);
+
+    if (entry.hardware_owner.handle == nullptr)
+    {
+      slot.armed.store(false, std::memory_order_release);
+      slot.owner_thread_id.store(0, std::memory_order_release);
+      slot.hardware_slot.store(-1, std::memory_order_release);
+      entry.hardware_slot = -1;
+      entry.state = BreakpointEntry::State::Prepared;
+      return Ok();
+    }
+
+    if (hardware.IsThreadExited(entry.hardware_owner))
+    {
+      // An exited thread no longer has debug registers; reclaim cleanly.
+      hardware.ReleaseThread(entry.hardware_owner);
+      slot.armed.store(false, std::memory_order_release);
+      slot.owner_thread_id.store(0, std::memory_order_release);
+      slot.hardware_slot.store(-1, std::memory_order_release);
+      entry.hardware_slot = -1;
+      entry.state = BreakpointEntry::State::Prepared;
+      return Ok();
+    }
+
+    HardwareDebugProgram program{};
+    CollectHardwareProgramLocked(hardware, entry.hardware_owner.thread_id,
+                                 &entry, nullptr, -1, program);
+    auto programmed = hardware.ProgramThread(entry.hardware_owner, program);
+    if (!programmed)
+    {
+      entry.state = BreakpointEntry::State::Quarantined;
+      return std::unexpected(programmed.error());
+    }
+
+    hardware.ReleaseThread(entry.hardware_owner);
+    slot.armed.store(false, std::memory_order_release);
+    slot.owner_thread_id.store(0, std::memory_order_release);
+    slot.hardware_slot.store(-1, std::memory_order_release);
+    entry.hardware_slot = -1;
+    entry.state = BreakpointEntry::State::Prepared;
+    return Ok();
+  }
+
   auto DisableLocked(BreakpointEntry& entry) -> Result<void>
   {
+    if (entry.trigger == TriggerKind::Hardware)
+    {
+      return DisableHardwareLocked(entry);
+    }
     auto& memory = Memory();
     const auto site = static_cast<std::uintptr_t>(entry.id);
 
@@ -311,10 +566,142 @@ struct BreakpointRegistry::Impl
     return Ok();
   }
 
+  auto BuildHardware(const BreakpointBuildRequest& request,
+                     std::unique_ptr<void, BundleDeleter> bundle)
+      -> Result<BreakpointId>
+  {
+    if (!HasCapability(Capability::HardwareBreakpoint))
+    {
+      return Fail(ErrorCode::BreakpointScopeUnsupported,
+                  "hardware breakpoints are not available in this "
+                  "configuration");
+    }
+    if (request.safety == SafetyMode::Unsafe)
+    {
+      return Fail(ErrorCode::BreakpointScopeUnsupported,
+                  "unsafe mode is not supported for hardware breakpoints "
+                  "in this stage");
+    }
+    if (request.thread_scope != ThreadScope::CurrentThread)
+    {
+      return Fail(ErrorCode::BreakpointScopeUnsupported,
+                  "hardware breakpoints support only "
+                  "ThreadScope::CurrentThread; process-wide/all-thread scope "
+                  "is not implemented");
+    }
+    if (request.site_address == 0)
+    {
+      return Fail(ErrorCode::BreakpointInvalid,
+                  "breakpoint site address is required");
+    }
+    if (request.register_bundle == nullptr ||
+        request.destroy_register_bundle == nullptr)
+    {
+      return Fail(ErrorCode::BreakpointInvalid,
+                  "breakpoint register-context bundle has not been "
+                  "configured");
+    }
+    if (request.callback_address == 0)
+    {
+      return Fail(ErrorCode::BreakpointInvalid,
+                  "breakpoint callback has not been configured");
+    }
+
+    const auto size = request.breakpoint_size;
+    if (request.breakpoint_type == BreakpointType::Execute)
+    {
+      if (size != 1)
+      {
+        return Fail(ErrorCode::BreakpointInvalid,
+                    "hardware execute breakpoints require a 1-byte size");
+      }
+    }
+    else if (size != 1 && size != 2 && size != 4 && size != 8)
+    {
+      return Fail(ErrorCode::BreakpointInvalid,
+                  "hardware data breakpoints support only 1, 2, 4 or 8 "
+                  "byte sizes");
+    }
+    if (size > 1 && (request.site_address % size) != 0)
+    {
+      return Fail(ErrorCode::BreakpointInvalid,
+                  "hardware data breakpoint site must be naturally aligned "
+                  "to its size");
+    }
+
+    if (owner == nullptr || !owner->EnsureHandler())
+    {
+      return Fail(ErrorCode::BreakpointHandlerConflict,
+                  "breakpoint VEH handler could not be registered");
+    }
+
+    const auto id = static_cast<BreakpointId>(request.site_address);
+    if (Find(id) != nullptr)
+    {
+      return Fail(ErrorCode::BreakpointAlreadyExists,
+                  "a breakpoint already owns this site address in this "
+                  "runtime instance");
+    }
+
+    std::optional<std::size_t> slot_index;
+    for (std::size_t i = 0; i < slots.size(); ++i)
+    {
+      if (slots[i].state.load(std::memory_order_acquire) ==
+          kBreakpointSlotEmpty)
+      {
+        slot_index = i;
+        break;
+      }
+    }
+    if (!slot_index.has_value())
+    {
+      return Fail(ErrorCode::BreakpointSlotExhausted,
+                  "breakpoint registry is full");
+    }
+
+    BreakpointEntry entry;
+    entry.id = id;
+    entry.state = BreakpointEntry::State::Prepared;
+    entry.trigger = TriggerKind::Hardware;
+    entry.hardware_type = request.breakpoint_type;
+    entry.hardware_size = static_cast<std::uint8_t>(size);
+    entry.slot = std::make_unique<BreakpointSlot>();
+    entry.slot->site_address = request.site_address;
+    entry.slot->register_bundle = request.register_bundle;
+    entry.slot->callback_address = request.callback_address;
+    entry.slot->trigger = TriggerKind::Hardware;
+    entry.slot->hardware_type = request.breakpoint_type;
+    entry.slot->hardware_size = static_cast<std::uint8_t>(size);
+    entry.slot->armed.store(false, std::memory_order_relaxed);
+    entry.slot->dispatching.store(false, std::memory_order_relaxed);
+    entry.registry_index = *slot_index;
+    entry.bundle = std::move(bundle);
+    entry.instruction_length = 0;
+
+    entries.insert(
+        std::ranges::lower_bound(entries, id, {}, &BreakpointEntry::id),
+        std::move(entry));
+    const BreakpointEntry* stored = Find(id);
+    if (stored == nullptr || stored->slot == nullptr)
+    {
+      return Fail(ErrorCode::InternalInvariantViolated,
+                  "breakpoint entry vanished during build");
+    }
+
+    auto& cell = slots[stored->registry_index];
+    cell.record.store(stored->slot.get(), std::memory_order_release);
+    cell.state.store(kBreakpointSlotLive, std::memory_order_release);
+    return id;
+  }
+
   auto Build(const BreakpointBuildRequest& request,
              std::unique_ptr<void, BundleDeleter> bundle)
       -> Result<BreakpointId>
   {
+    if (request.trigger == TriggerKind::Hardware)
+    {
+      return BuildHardware(request, std::move(bundle));
+    }
     if (!HasCapability(Capability::SoftwareBreakpoint))
     {
       return Fail(ErrorCode::BreakpointScopeUnsupported,
@@ -400,6 +787,7 @@ struct BreakpointRegistry::Impl
     // relocated instruction).
     for (const auto& existing : entries)
     {
+      if (existing.trigger != TriggerKind::Software) { continue; }
       const auto other_begin = static_cast<std::uintptr_t>(existing.id);
       const auto other_end = other_begin + existing.instruction_length;
       if (request.site_address < other_end && other_begin < site_end)
@@ -514,6 +902,10 @@ struct BreakpointRegistry::Impl
     {
       return Fail(ErrorCode::BreakpointAlreadyEnabled,
                   "breakpoint is already enabled");
+    }
+    if (entry->trigger == TriggerKind::Hardware)
+    {
+      return EnableHardwareLocked(*entry);
     }
 
     auto& memory = Memory();
@@ -718,12 +1110,87 @@ struct BreakpointRegistry::Impl
       }
       BreakpointSlot* record =
           slot.record.load(std::memory_order_acquire);  // NOLINT
-      if (record != nullptr && record->site_address == address)
+      if (record != nullptr && record->trigger == TriggerKind::Software &&
+          record->site_address == address)
       {
         return record;
       }
     }
     return nullptr;
+  }
+
+  [[nodiscard]] auto LookupHardware(
+      std::uint64_t thread_id, std::uint64_t dr6,
+      std::span<BreakpointSlot*> matches) const noexcept -> std::size_t
+  {
+    std::size_t count = 0;
+    for (const auto& cell : slots)
+    {
+      if (cell.state.load(std::memory_order_acquire) != kBreakpointSlotLive)
+      {
+        continue;
+      }
+      BreakpointSlot* record =
+          cell.record.load(std::memory_order_acquire);  // NOLINT
+      if (record == nullptr || record->trigger != TriggerKind::Hardware ||
+          !record->armed.load(std::memory_order_acquire))
+      {
+        continue;
+      }
+      if (record->owner_thread_id.load(std::memory_order_acquire) != thread_id)
+      {
+        continue;
+      }
+      const auto debug_slot =
+          record->hardware_slot.load(std::memory_order_acquire);
+      if (debug_slot < 0 ||
+          debug_slot >= static_cast<std::int8_t>(kHardwareDebugRegisterCount))
+      {
+        continue;
+      }
+      if ((dr6 & (std::uint64_t{1} << debug_slot)) == 0) { continue; }
+      if (count < matches.size()) { matches[count] = record; }
+      ++count;
+    }
+    return count;
+  }
+
+  auto BuildHardwareProgram(std::uint64_t thread_id,
+                            HardwareDebugProgram& program) const noexcept
+      -> void
+  {
+    program = HardwareDebugProgram{};
+    for (const auto& cell : slots)
+    {
+      if (cell.state.load(std::memory_order_acquire) != kBreakpointSlotLive)
+      {
+        continue;
+      }
+      const BreakpointSlot* record =
+          cell.record.load(std::memory_order_acquire);  // NOLINT
+      if (record == nullptr || record->trigger != TriggerKind::Hardware ||
+          !record->armed.load(std::memory_order_acquire) ||
+          !record->dispatching.load(std::memory_order_acquire))
+      {
+        continue;
+      }
+      if (record->owner_thread_id.load(std::memory_order_acquire) != thread_id)
+      {
+        continue;
+      }
+      const auto debug_slot =
+          record->hardware_slot.load(std::memory_order_acquire);
+      if (debug_slot < 0 ||
+          debug_slot >= static_cast<std::int8_t>(kHardwareDebugRegisterCount))
+      {
+        continue;
+      }
+      program.slots[static_cast<std::size_t>(static_cast<unsigned char>(
+          debug_slot))] = HardwareDebugSlot{.enabled = true,
+                                            .address = record->site_address,
+                                            .type = record->hardware_type,
+                                            .size = record->hardware_size};
+    }
   }
 
   auto EnterHandler() const noexcept -> void
@@ -822,6 +1289,16 @@ auto BreakpointRegistry::Lookup(std::uintptr_t address) const noexcept
     -> BreakpointSlot*
 { return impl_->Lookup(address); }
 
+auto BreakpointRegistry::LookupHardware(
+    std::uint64_t thread_id, std::uint64_t dr6,
+    std::span<BreakpointSlot*> matches) const noexcept -> std::size_t
+{ return impl_->LookupHardware(thread_id, dr6, matches); }
+
+auto BreakpointRegistry::BuildHardwareProgram(
+    std::uint64_t thread_id, HardwareDebugProgram& program) const noexcept
+    -> void
+{ impl_->BuildHardwareProgram(thread_id, program); }
+
 auto BreakpointRegistry::EnterHandler() const noexcept -> void
 { impl_->EnterHandler(); }
 
@@ -861,12 +1338,29 @@ void BreakpointRegistry::SetBackendsForTesting(
   impl_->coordinator_override = std::move(coordinator);
 }
 
+void BreakpointRegistry::SetHardwareBackendForTesting(
+    std::unique_ptr<HardwareBreakpointBackend> backend)
+{
+  const std::scoped_lock seam_lock(impl_->mutex);
+  impl_->hardware_override = std::move(backend);
+}
+
 void BreakpointRegistry::ResetForTesting() noexcept
 {
   Guarded(
       [&]() -> void
       {
         const std::scoped_lock seam_lock(impl_->mutex);
+        if (impl_->hardware_override != nullptr)
+        {
+          for (auto& entry : impl_->entries)
+          {
+            if (entry.hardware_owner.handle != nullptr)
+            {
+              impl_->hardware_override->ReleaseThread(entry.hardware_owner);
+            }
+          }
+        }
         impl_->entries.clear();
         for (auto& cell : impl_->slots)
         {
@@ -876,6 +1370,7 @@ void BreakpointRegistry::ResetForTesting() noexcept
         impl_->memory_override.reset();
         impl_->decoder_override.reset();
         impl_->coordinator_override.reset();
+        impl_->hardware_override.reset();
       });
 }
 

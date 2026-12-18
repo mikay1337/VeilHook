@@ -3,12 +3,14 @@
 - Status: **Accepted**
 - Date: 2026-12-15
 - Last revised: 2026-12-19
-- Stage: 10–11 (Stage 10 software breakpoints implemented; Stage 11 hardware
-  breakpoints retain only the per-thread decisions below)
+- Stage: 10–11 (Stage 10 software breakpoints and Stage 11 hardware
+  breakpoints implemented; Stage 11 owner selections approved 2026-12-19)
 - Owner approval: approved 2026-12-19 (Stage 10 scope: separate
   `BreakpointBuilder` + `BreakpointId` API; trampoline execute-and-return for
-  original-instruction handling; process VEH + single `0xCC` trap mechanism);
-  Stage 10 signed off by the owner on 2026-12-19
+  original-instruction handling; process VEH + single `0xCC` trap mechanism;
+  Stage 11 scope: `CurrentThread` only, enable captures the owner thread and
+  lifecycle calls may come from any thread, optional `breakpoint_size`
+  selector); Stage 10 signed off by the owner on 2026-12-19
 
 ## 1. Context
 
@@ -30,10 +32,30 @@ The owner selected (2026-12-19) the Stage 10 surface:
 - a single process-level vectored exception handler (VEH) recognizing
   `STATUS_BREAKPOINT` only at registered armed sites.
 
-Stage 10 is software breakpoints on Windows x64 only. Hardware breakpoints
-remain Stage 11 and are explicitly rejected in Stage 10
-(`BreakpointScopeUnsupported`). `Capability::MidHook` remains absent
-(ADR-0016 entry-boundary scope unchanged).
+Stage 10 delivered software breakpoints on Windows x64; during Stage 10
+hardware triggers were named on the surface and rejected with
+`BreakpointScopeUnsupported`. Stage 11 implements hardware breakpoints on the
+same builder/registry surface. The owner selected (2026-12-19) the Stage 11
+scope:
+
+- **`CurrentThread` only.** `ThreadScope::AllThreads` (and an unset scope,
+  which defaults to `AllThreads`) is rejected with
+  `BreakpointScopeUnsupported`; new threads do not inherit breakpoints and no
+  process-wide coverage is claimed.
+- **Enable arms the caller; lifecycle works from any thread.** `build()`
+  validates and reserves without touching debug registers.
+  `EnableBreakpoint` arms the calling thread and captures its owner handle.
+  `DisableBreakpoint`/`RemoveBreakpoint` may be called from any thread
+  (owner updated via suspend/get/set/resume) and treat an exited owner
+  gracefully.
+- **Optional `breakpoint_size(bytes)` selector.** `BreakpointType` remains
+  `Execute`/`Write`/`ReadWrite` (x64 has no read-only data mode); data widths
+  are 1/2/4/8 bytes (default 1) and must be naturally aligned; Execute requires
+  size 1; unsupported widths or alignment fail at build with
+  `BreakpointInvalid`.
+
+`Capability::MidHook` remains absent (ADR-0016 entry-boundary scope
+unchanged).
 
 ## 2. Decision
 
@@ -85,11 +107,11 @@ remain Stage 11 and are explicitly rejected in Stage 10
    process-lifetime leaked singleton, and its lock-free slot array holds
    heap-stable records, so the VEH handler never reads freed code or state.
 5. **Explicit unsupported.** Unsafe mode is rejected with
-   `BreakpointScopeUnsupported`. Hardware breakpoints are named on the
-   builder vocabulary but rejected with `BreakpointScopeUnsupported` in
-   Stage 10. `Capability::SoftwareBreakpoint` is advertised on the supported
-   configuration; `Capability::HardwareBreakpoint` and `Capability::MidHook`
-   remain absent.
+   `BreakpointScopeUnsupported`. In Stage 10 hardware triggers were rejected
+   with `BreakpointScopeUnsupported`; Stage 11 supersedes that with the
+   hardware implementation in §2.3. `Capability::SoftwareBreakpoint` and
+   `Capability::HardwareBreakpoint` are advertised on the supported
+   configuration; `Capability::MidHook` remains absent.
 6. **Slot exhaustion is an error, not a fallback.** The software registry uses
    a fixed 256-slot lock-free table; exceeding it returns
    `BreakpointSlotExhausted`. Stage 11's four debug-register slots likewise
@@ -99,19 +121,22 @@ remain Stage 11 and are explicitly rejected in Stage 10
 
 - Public header `include/VeilHook/Breakpoint.hpp`:
   `BreakpointId` (`std::uintptr_t`), `kInvalidBreakpointId`, trigger
-  vocabulary (`TriggerKind`, `BreakpointType`, `ThreadScope`),
+  vocabulary (`TriggerKind`, `BreakpointType`, `ThreadScope`; declared in
+  `Hook.hpp` to avoid the include cycle and exposed through `Breakpoint.hpp`),
   `EnableBreakpoint`/`DisableBreakpoint`/`RemoveBreakpoint`, and
   `BreakpointBuilder` with `source(uintptr_t)`,
   `trigger_with_software_breakpoint()`, `trigger_with_hardware_breakpoint()`,
-  `breakpoint_type(...)`, `thread_scope(...)`, `unsafe()`,
-  `target(CreateRegisterHook(...))`, and `build()`.
+  `breakpoint_type(...)`, `thread_scope(...)`, `breakpoint_size(size_t)`,
+  `unsafe()`, `target(CreateRegisterHook(...))`, and `build()`.
 - `BreakpointBuilder::target` reuses the Stage 9 register-context bundle,
   compile-time signature inspection (register views only; read-only callbacks
   cannot mutate), and thunk unchanged.
 - Build request and dispatch kind are wired through
   `include/VeilHook/Hook.hpp` (`BreakpointBuildRequest`,
   `HookDispatchKind::SoftwareBreakpoint`); the breakpoint registry is
-  separate from the hook registry.
+  separate from the hook registry. Stage 11 hardware triggers share the
+  breakpoint registry and ID space (one breakpoint per site address across
+  trigger kinds).
 - Errors (`include/VeilHook/Error.hpp`, `src/error.cpp`,
   `ErrorCategory::Breakpoint`): 900 `BreakpointSlotExhausted`, 901
   `BreakpointScopeUnsupported`, 902 `BreakpointHandlerConflict` (pre-existing
@@ -119,30 +144,101 @@ remain Stage 11 and are explicitly rejected in Stage 10
   `BreakpointNotFound`, 905 `BreakpointAlreadyExists`, 906
   `BreakpointAlreadyEnabled`, 907 `BreakpointNotEnabled`, 908
   `BreakpointUnsupportedInstruction`, 909 `BreakpointStateIndeterminate`.
+  Stage 11 adds no error codes: hardware validation and lifecycle reuse this
+  taxonomy (`BreakpointInvalid` for type/size/alignment/address/target,
+  `BreakpointScopeUnsupported` for `AllThreads`/unsafe/unsupported
+  configuration, `BreakpointSlotExhausted` for debug slots or registry
+  capacity, `BreakpointStateIndeterminate` for backend failures).
 
-### 2.3 Hardware breakpoints (Stage 11, not implemented here)
+### 2.3 Hardware breakpoints (Stage 11)
 
-Debug registers are thread state, so a hardware breakpoint's scope is
-documented at creation (`CurrentThread` or explicit `AllThreads` management),
-never implied. Only OS-supported modes are exposed; debug-slot exhaustion is
-an explicit error. These decisions are retained for Stage 11; Stage 10 has no
-hardware implementation and rejects the trigger kind.
+1. **Supported trigger kinds and sizes.** Hardware breakpoints use the x64
+   per-thread debug registers (DR0–DR3 address, DR7 control). Exposed modes are
+   `Execute` (`RW=00`, `LEN=00`, size must be 1), `Write` (`RW=01`), and
+   `ReadWrite` (`RW=11`); x64 has no read-only data-breakpoint mode, so none is
+   exposed. Data widths are 1/2/4/8 bytes (default 1) and the data site must be
+   naturally aligned to its width (`size > 1` requires `address % size == 0`).
+   `build()` rejects unsupported widths, non-1 Execute sizes, misalignment,
+   unsafe mode, `AllThreads`, missing address/target, and duplicate site
+   addresses with the existing structured errors. A hardware breakpoint is a
+   trigger, never a patch: no bytes are modified, no trampoline is prepared,
+   and `build()` does not touch debug registers.
+2. **Scope and thread policy.** Thread scope is explicit and `CurrentThread`
+   only. `ThreadScope::AllThreads` (including the unset default) fails build
+   with `BreakpointScopeUnsupported`; no process-wide coverage is claimed.
+   New threads do not inherit hardware breakpoints (debug registers are
+   initialized by the OS and not copied), and there is no thread-registration
+   policy for new threads. `EnableBreakpoint` arms the calling thread and opens
+   and retains an owning-thread handle so thread-id reuse cannot confuse
+   ownership; a thread can have at most four enabled hardware breakpoints, and
+   the lowest free DR0–DR3 slot on that thread is allocated. A fifth enabled
+   hardware breakpoint on one thread returns `BreakpointSlotExhausted`.
+   `DisableBreakpoint`/`RemoveBreakpoint` may be called from any thread and
+   update the owner through the backend's suspend/get/set/resume seam; an
+   owner that has already exited is treated as disarmed and its handle is
+   released gracefully. Exited owners are also reaped on later hardware
+   lifecycle calls. Handles are released on disable/remove/reset/destructor.
+3. **Handler and context delivery.** The single process VEH installed for
+   software breakpoints also handles `STATUS_SINGLE_STEP`. It claims the
+   exception only when DR6 reports one of the four debug-register B bits and
+   the registry finds a live armed hardware slot with that slot index owned by
+   the current thread; otherwise it forwards untouched (a debugger
+   single-step or unrelated single-step is never swallowed). For each claimed
+   exception it builds the Stage 9 `X64SavedContext` from the faulting
+   `CONTEXT`, dispatches every matching owned slot inline through the Stage 9
+   register thunk (with the same inflight discipline as software), writes
+   mutated GPR/flags/XMM state back, clears the handled DR6 B bits, and
+   reconciles DR0–DR3/DR7 from the registry before continuing. Execute hits
+   are delivered before the instruction executes (`Rip` = site,
+   `ExceptionAddress` = site) and the handler sets the x64 resume flag (RF) so
+   the instruction executes once without retriggering; Write/ReadWrite hits
+   are delivered after the access (`Rip` = next instruction) and need no RF.
+   A hit in a disable window is still claimed while the slot is armed, skips
+   the callback, and is cleared by reconciliation.
+4. **Lifecycle, reclamation, and failures.** The Stage 11 backend seam
+   (`HardwareBreakpointBackend`) keeps Win32 calls out of the core registry:
+   capture/current-thread identity, exited check, complete DR0–DR3/DR7
+   programming, and handle release. Backend failures map to
+   `BreakpointStateIndeterminate` with the platform error code; a failed
+   disarm quarantines the entry rather than silently releasing ownership.
+   Removal reuses the Stage 10 handler epoch and Stage 9 bundle reclaim path
+   (hardware has no trampoline range to coordinate): while a callback is in
+   flight, `RemoveBreakpoint` returns `ReclamationDeferred` and ownership is
+   retained until a retry after the handler drains. `ResetForTesting` releases
+   captured handles as well as entries.
+5. **Debug-register ownership.** On a thread with enabled hardware
+   breakpoints the library programs the complete DR0–DR3/DR7 state from its
+   registry. It does not preserve or arbitrate foreign debugger debug
+   registers on those threads; debug-register ownership is exclusive while a
+   breakpoint is enabled. This is documented alongside the existing VEH chain
+   order contract.
+6. **Capability.** `Capability::HardwareBreakpoint` is advertised only on the
+   supported Windows x64 configuration; unsupported configurations compile a
+   stub backend returning `BreakpointScopeUnsupported` and do not advertise
+   the capability. `Capability::MidHook` stays absent.
 
 ## 3. Open questions — dispositions
 
-- **VEH or a per-thread handler on Windows x64?** Resolved for Stage 10: one
-  process-level VEH, registered first-in-chain. Per-thread handlers are not
-  used; the Stage 9 saved-context thunk runs inline on the faulting thread.
+- **VEH or a per-thread handler on Windows x64?** Resolved for Stages 10–11:
+  one process-level VEH, registered first-in-chain, serves both software traps
+  and hardware single-step dispatch. Per-thread VEH handlers are not used; the
+  Stage 9 saved-context thunk runs inline on the faulting thread.
 - **Coexistence with a debugger that also uses breakpoints.** Resolved as a
   documented ordering contract, not automatic arbitration: handlers installed
   earlier in the VEH chain run first, and handlers installed later run after
-  the library's handler. The library claims only registered armed sites;
-  foreign `0xCC` bytes and unrelated exception codes are forwarded untouched.
-  A debugger that must observe a trap at a registered library site has to be
+  the library's handler. The library claims only registered armed sites and
+  owned hardware B bits; foreign `0xCC` bytes, unrelated single-step
+  exceptions, and any other exception code are forwarded untouched. A
+  debugger that must observe a trap at a registered library site has to be
   earlier in the chain; the library does not disable, step over, or rewrite
-  another component's breakpoints.
+  another component's breakpoints. Hardware debug-register ownership is
+  exclusive on threads with enabled hardware breakpoints (§2.3.5).
 - **Whether hardware breakpoints can be migrated across thread creation.**
-  Deferred to Stage 11; Stage 10 rejects hardware triggers outright.
+  Resolved for Stage 11: not implemented. Scope is `CurrentThread` only,
+  `AllThreads` is rejected with `BreakpointScopeUnsupported`, new threads do
+  not inherit breakpoints, and no process-wide coverage is claimed. A future
+  process-wide feature would need an explicit thread-registration/create
+  policy first.
 
 Bounded limitations carried forward and documented:
 
@@ -153,6 +249,14 @@ Bounded limitations carried forward and documented:
   can theoretically be forwarded by another handler after removal; the slot
   is retired from lookup and the byte restored before reclamation, and
   reclamation also coordinates the trampoline range.
+- Hardware cross-thread disarm suspends the owner for get/set/resume; a
+  handler reconciliation on the owner can theoretically race with that
+  suspend window. `dispatching` is cleared first and handler reconciliation
+  excludes disarmed/retired slots, so any stale debug-register hit is claimed
+  and cleared without invoking a callback; a suspended owner resumes with the
+  registry's current program.
+- Hardware breakpoints do not preserve foreign debugger DR0–DR3/DR7 state on
+  a thread while enabled (§2.3.5).
 - Unload/teardown lifecycle and multi-runtime VEH ownership remain open for
   the hardening stage (same disposition as ADR-0013 §8).
 
@@ -172,8 +276,11 @@ Bounded limitations carried forward and documented:
   coordination, and register-context semantics. The breakpoint path reuses
   the Stage 9 bundle/thunk and follows the existing reclamation coordination
   pattern.
-- Hardware breakpoints remain Stage 11; `Capability::HardwareBreakpoint` and
-  `Capability::MidHook` stay absent.
+- Hardware breakpoints are implemented in Stage 11 and
+  `Capability::HardwareBreakpoint` is advertised on the supported
+  configuration; `Capability::MidHook` stays absent. Hardware triggers alter
+  no code bytes and create no trampoline; debug registers are per-thread
+  state, so scope and slot limits are explicit part of the contract.
 
 ## 5. Approval
 
@@ -191,3 +298,21 @@ relocation, concurrent threads, reentrancy, in-flight removal deferral,
 unrelated-exception pass-through, earlier-handler coexistence) and
 `docs/implementation/stage-reports/stage-10.md`. Hosted CI run `50375625074`
 on `82615d0` passed 9/9.
+
+Stage 11 owner selections were approved on 2026-12-19 (`CurrentThread` only,
+enable captures the owner and lifecycle calls may come from any thread,
+optional `breakpoint_size` selector). Implemented in
+`include/VeilHook/Breakpoint.hpp`, `include/VeilHook/Hook.hpp`,
+`src/breakpoint/HardwareBreakpointBackend.hpp`,
+`src/breakpoint/BreakpointRegistry.{hpp,cpp}`,
+`src/platform/windows/Win32HardwareBreakpoint.cpp`,
+`src/platform/windows/Win32SoftwareBreakpoint.cpp`,
+`src/platform/UnsupportedHardwareBreakpoint.cpp`, and
+`Capability::HardwareBreakpoint` in `src/platform.cpp`. Evidence:
+`tests/test_hardware_breakpoint.cpp` (lifecycle, build validation/scope/size/
+alignment, execute and data triggers across widths, read/write, slot
+exhaustion and reuse, per-thread isolation/no inheritance/exited owner,
+cross-thread disable, self-disable from callback, in-flight removal deferral,
+unrelated single-step pass-through) and
+`docs/implementation/stage-reports/stage-11.md`. Stage 11 implementation
+sign-off is recorded in the stage report after owner review.

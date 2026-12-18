@@ -335,6 +335,31 @@ template <typename Callable>
 }
 
 //------------------------------------------------------------------------------
+// Stage 11 trigger vocabulary (shared with the breakpoint surface)
+//------------------------------------------------------------------------------
+
+// Trigger kind selectors. Stage 10 software breakpoints are the default;
+// Stage 11 hardware breakpoints use per-thread debug registers.
+enum class TriggerKind : std::uint8_t
+{
+  Software,
+  Hardware,
+};
+
+enum class BreakpointType : std::uint8_t
+{
+  Execute,
+  Write,
+  ReadWrite,
+};
+
+enum class ThreadScope : std::uint8_t
+{
+  CurrentThread,
+  AllThreads,
+};
+
+//------------------------------------------------------------------------------
 // Internal build request (opaque to callers)
 //
 // The typed builder templates translate their accumulated configuration into
@@ -425,27 +450,34 @@ struct HookBuildRequest
 };
 
 //------------------------------------------------------------------------------
-// Breakpoint build request (Stage 10, ADR-0010)
+// Breakpoint build request (Stages 10-11, ADR-0010)
 //
 // Neutral request forwarded by BreakpointBuilder to the breakpoint registry.
 // The register bundle and thunk are the Stage 9 types (`RegisterHookBundle`
 // / `RegisterHookThunk`) reused unchanged: the VEH handler builds an
-// X64SavedContext from the faulting CONTEXT, invokes the thunk, writes the
-// (possibly mutated) context back, and redirects RIP to the trampoline.
+// X64SavedContext from the faulting CONTEXT, invokes the thunk, and writes
+// the (possibly mutated) context back. Software hits then redirect RIP to the
+// trampoline; hardware hits resume directly (with RF for Execute).
 //------------------------------------------------------------------------------
 struct BreakpointBuildRequest
 {
   std::uintptr_t site_address = 0;
   SafetyMode safety = SafetyMode::Safe;
+  // Stage 11 trigger selection. Software is the Stage 10 default; hardware
+  // builds validate type/size/scope without touching debug registers.
+  TriggerKind trigger = TriggerKind::Software;
+  BreakpointType breakpoint_type = BreakpointType::Execute;
+  ThreadScope thread_scope = ThreadScope::AllThreads;
+  std::size_t breakpoint_size = 1;
   // Stage 9 bundle (control block + callable) and its deleter.
   void* register_bundle = nullptr;
   void (*destroy_register_bundle)(void*) noexcept = nullptr;
   std::uintptr_t callback_address = 0;
 };
 
-// Library-side breakpoint build: validates, prepares the trampoline and
-// reserves the BreakpointId without modifying the site; the 0xCC byte is
-// written only by EnableBreakpoint.
+// Library-side breakpoint build: validates, prepares the trampoline for
+// software sites, and reserves the BreakpointId without modifying the site
+// or touching debug registers; arming happens only in EnableBreakpoint.
 VEILHOOK_NODISCARD VEILHOOK_API auto BuildBreakpoint(
     BreakpointBuildRequest request) noexcept -> Result<std::uintptr_t>;
 

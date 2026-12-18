@@ -133,12 +133,14 @@ if (VEILHOOK_SUPPORTED_CONFIGURATION)
     list(APPEND VEILHOOK_SOURCES
         src/instruction/relocation/X64Relocation.cpp
         src/platform/windows/Win32Memory.cpp
+        src/platform/windows/Win32HardwareBreakpoint.cpp
         src/platform/windows/Win32PageTrap.cpp
         src/platform/windows/Win32SoftwareBreakpoint.cpp
         src/platform/windows/Win32ThreadCoordinator.cpp
         src/platform/windows/x64/ZydisDecoder.cpp)
 else ()
     list(APPEND VEILHOOK_SOURCES
+        src/platform/UnsupportedHardwareBreakpoint.cpp
         src/platform/UnsupportedSoftwareBreakpoint.cpp)
 endif()
 

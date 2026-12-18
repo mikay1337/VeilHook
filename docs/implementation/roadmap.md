@@ -337,15 +337,37 @@ debugger arbitration beyond VEH chain order, unload/teardown lifecycle.
 
 ## Stage 11 — Hardware breakpoint
 
-- [ ] Debug-register breakpoint types
-- [ ] Per-thread management and documented scope
-- [ ] Slot allocation policy
+Status: `[~]` implementation complete; owner sign-off pending. ADR-0010
+Stage 11 decisions accepted by owner (2026-12-19): `CurrentThread` only;
+`build()` reserves without touching debug registers, `EnableBreakpoint` arms
+the calling thread and captures the owner handle, `DisableBreakpoint`/
+`RemoveBreakpoint` work from any thread and handle an exited owner; optional
+`breakpoint_size` selector (data widths 1/2/4/8, default 1, naturally
+aligned; Execute requires 1). Implemented on `v2`:
+`include/VeilHook/Breakpoint.hpp`, `include/VeilHook/Hook.hpp`,
+`src/breakpoint/HardwareBreakpointBackend.hpp`,
+`src/breakpoint/BreakpointRegistry.{hpp,cpp}`,
+`src/platform/windows/Win32HardwareBreakpoint.cpp`,
+`src/platform/windows/Win32SoftwareBreakpoint.cpp`,
+`src/platform/UnsupportedHardwareBreakpoint.cpp`, no new error codes, and
+`Capability::HardwareBreakpoint` advertised on the supported configuration;
+`Capability::MidHook` remains absent. Verified: all five presets build and
+pass `ctest` (22–23 suites), Stage 11 suite 11 cases / 186 assertions,
+`clang-format` clean, `clang-tidy` (CI invocation) clean. Deferred:
+`AllThreads`/process-wide hardware scope and new-thread registration policy,
+foreign debug-register preservation/arbitration, unload/teardown lifecycle.
+
+- [x] Debug-register breakpoint types
+- [x] Per-thread management and documented scope
+- [x] Slot allocation policy
 
 **Acceptance criteria**
 
-- [ ] Only OS-supported modes are exposed.
-- [ ] Thread scope is explicit.
-- [ ] Exhaustion returns a useful error.
+- [x] Only OS-supported modes are exposed.
+- [x] Thread scope is explicit.
+- [x] Exhaustion returns a useful error.
+
+**Evidence:** [`docs/implementation/stage-reports/stage-11.md`](stage-reports/stage-11.md)
 
 ---
 

@@ -9,11 +9,11 @@
 // faulting thread through the per-site trampoline, which executes the
 // relocated original instruction and falls through to the continuation.
 //
-// Scope notes (ADR-0010): software breakpoints only; hardware breakpoints are
-// Stage 11 and are rejected with BreakpointScopeUnsupported. A debugger or
-// other exception handler that is earlier in the VEH chain still observes
-// the exception if it requests first-in-chain registration; unrelated
-// exceptions are forwarded untouched.
+// Scope notes (ADR-0010): this suite covers the Stage 10 software trigger.
+// Hardware breakpoints (Stage 11) have their own suite in
+// test_hardware_breakpoint.cpp. A debugger or other exception handler that is
+// earlier in the VEH chain still observes the exception if it requests
+// first-in-chain registration; unrelated exceptions are forwarded untouched.
 //==============================================================================
 
 #include <array>
@@ -333,16 +333,17 @@ TEST_CASE("Stage 10: build rejects unsupported configurations and sites",
   const auto code = CodeAdd();
   const auto address = fixture.AddPage(code);
 
-  auto hardware =
+  auto hardware_all_threads =
       BreakpointBuilder{}
           .source(address)
           .trigger_with_hardware_breakpoint()
           .breakpoint_type(BreakpointType::Execute)
-          .thread_scope(ThreadScope::CurrentThread)
+          .thread_scope(ThreadScope::AllThreads)
           .target(CreateRegisterHook([](const Reg& /*context*/) -> void {}))
           .build();
-  REQUIRE_FALSE(hardware.has_value());
-  CHECK(hardware.error().Code() == ErrorCode::BreakpointScopeUnsupported);
+  REQUIRE_FALSE(hardware_all_threads.has_value());
+  CHECK(hardware_all_threads.error().Code() ==
+        ErrorCode::BreakpointScopeUnsupported);
 
   auto unsafe =
       BreakpointBuilder{}

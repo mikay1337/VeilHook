@@ -347,7 +347,7 @@ TEST_CASE("Stage 5: typed function source deduces the signature",
   CHECK(CallAsInt(source.address) == 42);
 }
 
-TEST_CASE("Stage 5: hotpatch and unsafe requests fail explicitly",
+TEST_CASE("Stage 5/7: unsafe requests fail explicitly; page-trap is gated",
           "[hook][builder]")  // NOLINT
 {
   const Fixture fixture;
@@ -355,14 +355,29 @@ TEST_CASE("Stage 5: hotpatch and unsafe requests fail explicitly",
   auto code = CodeReturns42();
   auto source = MakeSource(memory, code);
 
+  // Stage 7 (ADR-0013): the page-trap strategy is GATED -- PageTrapPatching
+  // is absent until the execution gate's context preservation is proven,
+  // so the request (via both the new name and the deprecated alias) fails
+  // explicitly at build and is never silently downgraded to coldpatch.
+  // The internal machinery is exercised directly by
+  // test_hook_stage7.cpp.
   auto hot = HookBuilder{}
                  .source<int (*)()>(source.address)
-                 .patch_with_hotpatch()
+                 .patch_with_page_trap()
                  .jump_with_inline()
                  .target(CreateFunctionHook(&DetourReturns1))
                  .build();
   REQUIRE_FALSE(hot.has_value());
   CHECK(hot.error().Code() == ErrorCode::PatchLayoutNotHotpatchable);
+
+  auto alias = HookBuilder{}
+                   .source<int (*)()>(source.address)
+                   .patch_with_hotpatch()
+                   .jump_with_inline()
+                   .target(CreateFunctionHook(&DetourReturns1))
+                   .build();
+  REQUIRE_FALSE(alias.has_value());
+  CHECK(alias.error().Code() == ErrorCode::PatchLayoutNotHotpatchable);
 
   // NOTE: `.unsafe()` returns the builder stage; the request must still
   // fail at build rather than silently downgrade validation.
@@ -377,11 +392,16 @@ TEST_CASE("Stage 5: hotpatch and unsafe requests fail explicitly",
   CHECK(unsafe_built.error().Code() == ErrorCode::UnsupportedCapability);
 }
 
-TEST_CASE("Stage 5: FunctionHook capability is advertised on this build",
+TEST_CASE("Stage 5/7: FunctionHook advertised; page-trap capability gated off",
           "[hook][capability]")  // NOLINT
 {
   CHECK(HasCapability(Capability::FunctionHook));
-  CHECK_FALSE(HasCapability(Capability::InlineHotPatch));
+  // ADR-0013 §7.4-7.5: PageTrapPatching stays absent until the execution
+  // gate is proven. (The deprecated InlineHotPatch alias is 0, so
+  // HasCapability(InlineHotPatch) is vacuously true -- assert the value,
+  // not the predicate.)
+  CHECK_FALSE(HasCapability(Capability::PageTrapPatching));
+  CHECK(static_cast<std::uint64_t>(Capability::InlineHotPatch) == 0);
 }
 
 TEST_CASE("Stage 5: concurrent duplicate builds have exactly one winner",

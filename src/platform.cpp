@@ -14,8 +14,11 @@ namespace
 // thread coordination, so the five memory capabilities,
 // InstructionDecoding, InstructionRelocation, InlineColdPatch and
 // ThreadCoordination are advertised only on the supported configuration.
-// Stage 5 adds the Safe coldpatch function hook (FunctionHook); InlineHotPatch
-// and the other interception kinds are still absent (PRD §10.3: unsupported
+// Stage 5 adds the Safe coldpatch function hook (FunctionHook). Stage 7
+// (ADR-0013) implements the page-trap strategy internally, but
+// PageTrapPatching stays ABSENT until the execution gate's context
+// preservation is proven and the ADR is accepted (§7.4-7.5); the other
+// interception kinds are likewise absent (PRD §10.3: unsupported
 // functionality returns capability errors instead of placeholder code).
 //
 // `static` rather than an anonymous namespace: it restricts linkage with fewer

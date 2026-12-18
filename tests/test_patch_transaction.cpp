@@ -435,7 +435,7 @@ TEST_CASE("BuildColdPatchPlan rejects hotpatch explicitly (never downgraded)",
   REQUIRE(trampoline.has_value());
 
   auto hot = BuildColdPatchPlan(*decoder, *memory, source.address, 5,
-                                *trampoline, PatchStrategy::HotPatch);
+                                *trampoline, PatchStrategy::PageTrap);
   REQUIRE_FALSE(hot.has_value());
   CHECK(hot.error().Code() == ErrorCode::PatchLayoutNotHotpatchable);
 }

@@ -427,16 +427,19 @@ auto RetargetPlanToStub(PatchPlan& plan, std::uintptr_t stub_address)
   {
     return Fail(ErrorCode::RelocationFailed, "detour stub address is zero");
   }
-  const auto from_end = plan.target_address + kColdPatchJumpSize;
   const auto stub = static_cast<std::uint64_t>(stub_address);
-  if (!FitsRel32(from_end, stub))
+  // ADR-0013: page-trap plans patch at the entry exactly like coldpatch;
+  // both retarget the entry jump. (The former patch-above branch -- jump
+  // in the padding slot + EB F9 entry -- was removed with the strategy.)
+  const auto jump_from_end = plan.target_address + kColdPatchJumpSize;
+  if (!FitsRel32(jump_from_end, stub))
   {
     return Fail(ErrorCode::RelocationOutOfRange,
-                "detour stub is not reachable by a rel32 coldpatch jump");
+                "detour stub is not reachable by a rel32 patch jump");
   }
   // FitsRel32 already proved the displacement fits int32; copy only the
   // 4 displacement bytes of the 5-byte jump (beyond the 0xE9 opcode).
-  const auto displacement = static_cast<std::int32_t>(stub - from_end);
+  const auto displacement = static_cast<std::int32_t>(stub - jump_from_end);
   plan.replacement_bytes.assign(kColdPatchJumpSize, std::byte{0});
   plan.replacement_bytes[0] = std::byte{0xE9};
   std::memcpy(plan.replacement_bytes.data() + 1, &displacement,
@@ -569,10 +572,13 @@ struct HookRegistry::Impl
       return Fail(ErrorCode::UnsupportedCapability,
                   "unsafe mode is not part of the stage 5 documented subset");
     }
-    if (request.patch == PatchKind::Hotpatch)
+    if (request.patch == PatchKind::PageTrap &&
+        !HasCapability(Capability::PageTrapPatching))
     {
       return Fail(ErrorCode::PatchLayoutNotHotpatchable,
-                  "hotpatch layout is not proven in this stage (stage 7)");
+                  "page-trap patching is not available in this "
+                  "configuration (execution gate not yet proven, "
+                  "ADR-0013 §7.4)");
     }
     if (request.redirect != RedirectKind::InlineJump)
     {
@@ -620,9 +626,13 @@ struct HookRegistry::Impl
                                       request.callback_address);
     if (!stub) { return std::unexpected(stub.error()); }
 
-    auto plan = BuildColdPatchPlan(decoder_ref, memory, request.target_address,
-                                   kColdPatchJumpSize, *trampoline,
-                                   PatchStrategy::ColdPatch);
+    auto plan =
+        request.patch == PatchKind::PageTrap
+            ? BuildPageTrapPlan(decoder_ref, memory, request.target_address,
+                                kColdPatchJumpSize, *trampoline)
+            : BuildColdPatchPlan(decoder_ref, memory, request.target_address,
+                                 kColdPatchJumpSize, *trampoline,
+                                 PatchStrategy::ColdPatch);
     if (!plan) { return std::unexpected(plan.error()); }
     if (auto retargeted = RetargetPlanToStub(*plan, stub->second); !retargeted)
     {

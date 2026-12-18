@@ -83,8 +83,13 @@ enum class Capability : std::uint64_t
 
   // Patching
   InlineColdPatch = 1ULL << 16,
-  InlineHotPatch = 1ULL << 17,
+  PageTrapPatching = 1ULL << 19,
   ThreadCoordination = 1ULL << 18,
+
+  // Deprecated Stage 7 alias (ADR-0013 §9): the former patch-above
+  // capability bit 17 has been superseded by PageTrapPatching; it is
+  // never advertised.
+  InlineHotPatch = 0,
 
   // Interception kinds
   FunctionHook = 1ULL << 24,

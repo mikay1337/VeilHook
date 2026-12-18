@@ -278,7 +278,10 @@ enum class SafetyMode : std::uint8_t
 enum class PatchKind : std::uint8_t
 {
   Cold,
-  Hotpatch,
+  PageTrap,
+  // Deprecated Stage 7 alias (ADR-0013 §9): patch_with_hotpatch() now
+  // selects PageTrap; this enumerator is retained for one stage.
+  Hotpatch = PageTrap,
 };
 
 enum class RedirectKind : std::uint8_t
@@ -732,12 +735,23 @@ class HookBuilder
     return std::move(*this);
   }
 
-  // Exists so the request fails explicitly at build time (Stage 5 has no
-  // proven hotpatch layout; Stage 7), never silently downgraded.
+  // Stage 7 (ADR-0013): selects the Safe PAGE_READWRITE + VEH page-trap
+  // strategy. The strategy is GATED: while PageTrapPatching is absent,
+  // `build()` fails explicitly and the request is never silently
+  // downgraded to coldpatch.
+  [[nodiscard]] constexpr auto patch_with_page_trap() && noexcept
+      -> HookBuilder&&
+  {
+    patch_ = PatchKind::PageTrap;
+    return std::move(*this);
+  }
+
+  // Deprecated alias for patch_with_page_trap() (ADR-0013 §9), retained
+  // for one stage.
   [[nodiscard]] constexpr auto patch_with_hotpatch() && noexcept
       -> HookBuilder&&
   {
-    patch_ = PatchKind::Hotpatch;
+    patch_ = PatchKind::PageTrap;
     return std::move(*this);
   }
 
@@ -819,10 +833,18 @@ class TypedHookBuilder
     return std::move(*this);
   }
 
+  [[nodiscard]] constexpr auto patch_with_page_trap() && noexcept
+      -> TypedHookBuilder&&
+  {
+    builder_.patch_ = PatchKind::PageTrap;
+    return std::move(*this);
+  }
+
+  // Deprecated alias for patch_with_page_trap() (ADR-0013 §9).
   [[nodiscard]] constexpr auto patch_with_hotpatch() && noexcept
       -> TypedHookBuilder&&
   {
-    builder_.patch_ = PatchKind::Hotpatch;
+    builder_.patch_ = PatchKind::PageTrap;
     return std::move(*this);
   }
 

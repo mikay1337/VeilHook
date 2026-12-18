@@ -104,6 +104,7 @@ set(VEILHOOK_SOURCES
     src/instruction/relocation/CodeValidation.cpp
     src/instruction/relocation/PlatformRelocation.cpp
     src/memory/PlatformMemory.cpp
+    src/patch/PageTrap.cpp
     src/patch/PatchTransaction.cpp
     src/platform.cpp
     src/synchronization/PlatformThreadCoordinator.cpp
@@ -124,6 +125,7 @@ if (VEILHOOK_SUPPORTED_CONFIGURATION)
     list(APPEND VEILHOOK_SOURCES
         src/instruction/relocation/X64Relocation.cpp
         src/platform/windows/Win32Memory.cpp
+        src/platform/windows/Win32PageTrap.cpp
         src/platform/windows/Win32ThreadCoordinator.cpp
         src/platform/windows/x64/ZydisDecoder.cpp)
 endif()

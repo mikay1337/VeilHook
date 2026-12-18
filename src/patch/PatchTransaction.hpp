@@ -22,10 +22,9 @@
 //     TargetStateIndeterminate are never reported as ordinary failure, and
 //     once the commit window has opened a failure is not dressed as success
 //     (ADR-0005 item 4, PRD §7.4).
-//   - Strategy selection is explicit: the five-byte coldpatch jump is the
-//     only plan this stage builds; hotpatch layouts are rejected with
-//     PatchLayoutNotHotpatchable until a later stage proves them compatible
-//     (ADR-0005 item 5).
+//   - Strategy selection is explicit: the five-byte entry jump is the
+//     only patch encoding; Stage 7's PageTrap strategy differs only in
+//     the page-protection/VEH window around the commit (ADR-0013).
 //
 // The transaction writes only through MemoryOperations, coordinates only
 // through ThreadCoordinator and publishes only through the caller's sink.
@@ -33,6 +32,7 @@
 // API claims.
 //==============================================================================
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -55,16 +55,19 @@ namespace VeilHook
 //------------------------------------------------------------------------------
 // Patch strategy
 //
-// ColdPatch is the five-byte near rel32 jump written over ordinary
-// prologue bytes. HotPatch would require a two-byte short-jump slot followed
-// by five-byte alignment padding (MSVC /hotpatch layout); Stage 4 does not
-// prove that layout, so plans requesting it are rejected explicitly rather
-// than silently downgraded (ADR-0005 item 5, PRD §11.2).
+// ColdPatch: the five-byte near rel32 jump written over ordinary prologue
+// bytes at the target entry. PageTrap (Stage 7, ADR-0013): the same
+// five-byte jump, but committed while every affected page is held at
+// PAGE_READWRITE with the execution gate armed, so a thread that executes
+// the page mid-commit faults into the VEH handler and waits transparently
+// instead of observing torn bytes. No special entry layout is required.
+// A configuration whose safety cannot be established is rejected
+// explicitly, never silently downgraded to coldpatch (ADR-0013 §7.5).
 //------------------------------------------------------------------------------
 enum class PatchStrategy : std::uint8_t
 {
   ColdPatch,
-  HotPatch,
+  PageTrap,
 };
 
 [[nodiscard]] VEILHOOK_API auto Name(PatchStrategy strategy) noexcept
@@ -92,12 +95,35 @@ struct PatchPlan
   std::vector<std::byte> original_bytes;
 
   // Transfer bytes written over the head of the block (the five-byte E9
-  // rel32 jump for a coldpatch). Never longer than the displaced block.
+  // rel32 jump for both coldpatch and page-trap plans). Never longer than
+  // the block it patches.
   std::vector<std::byte> replacement_bytes;
 
   std::size_t displaced_size = 0;
   PatchStrategy strategy = PatchStrategy::ColdPatch;
   std::uint64_t trampoline_address = 0;
+
+  // Stage 7 (PageTrap, ADR-0013): the block starts at the entry, exactly
+  // like a coldpatch (`patch_above_address` is retained at the target
+  // address for plan-shape compatibility; the page-trap window is keyed
+  // by the pages intersecting [target, target+displaced) at transaction
+  // time, not by a padding slot). `original_bytes`/`replacement_bytes`/
+  // `displaced_size` have their coldpatch meaning.
+  std::uint64_t patch_above_address = 0;
+
+  // Ordered commit segments for the transaction's write step. Each segment
+  // is a byte range within the plan's block image (offset + bytes); the
+  // transaction writes them in order so a concurrent entrant can never
+  // observe a torn jump. ColdPatch plans carry one segment covering the
+  // whole replacement. Empty means "write replacement_bytes contiguously"
+  // (legacy/hand-built plans). The activation and rollback directions
+  // reverse-mirror the same segment order against the pre-state image.
+  struct WriteSegment
+  {
+    std::size_t block_offset = 0;
+    std::vector<std::byte> bytes;
+  };
+  std::vector<WriteSegment> write_segments;
 };
 
 //------------------------------------------------------------------------------
@@ -211,12 +237,32 @@ struct TransactionRequest
 // boundary displaced size from `minimum_displaced` (the five-byte jump), and
 // rejects unreachable trampolines. The trampoline bytes must already be
 // published (Stage 3); this function never writes trampoline memory and never
-// modifies the target bytes. HotPatch strategy is rejected with
-// PatchLayoutNotHotpatchable explicitly -- never silently downgraded.
+// modifies the target bytes. PageTrap strategy is rejected here with
+// PatchLayoutNotHotpatchable explicitly (use BuildPageTrapPlan) -- never
+// silently downgraded.
 [[nodiscard]] VEILHOOK_API auto BuildColdPatchPlan(
     InstructionDecoder& decoder, MemoryOperations& memory,
     std::uint64_t target_address, std::size_t minimum_displaced,
     const Trampoline& trampoline, PatchStrategy strategy) -> Result<PatchPlan>;
+
+// Builds the Stage 7 page-trap plan (ADR-0013) for a target whose
+// trampoline already exists. The patch bytes are the same five-byte E9
+// rel32 entry jump as a coldpatch; the strategy differs at transaction
+// time: every page intersecting the displaced block is held at
+// PAGE_READWRITE with the execution gate armed for the commit window
+// (see PageTrap.hpp). No entry-padding layout is required or proven --
+// instead the transaction captures and validates every affected page's
+// original protection and rejects uncommitted/guarded/uncapturable
+// pages explicitly (PatchLayoutNotHotpatchable / memory errors), and a
+// page that cannot be restored is Indeterminate, never success. The
+// plan is never silently downgraded to coldpatch. Trampoline relocation
+// is keyed to the entry exactly like a coldpatch.
+[[nodiscard]] VEILHOOK_API auto BuildPageTrapPlan(InstructionDecoder& decoder,
+                                                  MemoryOperations& memory,
+                                                  std::uint64_t target_address,
+                                                  std::size_t minimum_displaced,
+                                                  const Trampoline& trampoline)
+    -> Result<PatchPlan>;
 
 // Executes one patch transaction against `plan`. The plan is copied into the
 // request so the caller keeps its own pure data. On success the target holds

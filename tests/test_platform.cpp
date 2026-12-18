@@ -94,17 +94,19 @@ TEST_CASE(
   // implements the five memory bits, InstructionDecoding,
   // InstructionRelocation, InlineColdPatch (the patch transaction's coldpatch
   // plan) and ThreadCoordination on the supported configuration. Stage 5 adds
-  // the Safe coldpatch FunctionHook; hotpatch and the other interception
-  // bits are still absent.
+  // the Safe coldpatch FunctionHook. Stage 7 (ADR-0013) implements the
+  // page-trap strategy internally, but PageTrapPatching stays ABSENT
+  // (execution gate unproven, §7.4) and the deprecated InlineHotPatch alias
+  // is permanently 0; the other interception bits are likewise absent.
   constexpr auto kMemoryCapabilities =
       Capability::QueryMemory | Capability::ChangeProtection |
       Capability::ExecutableAllocation | Capability::NearAllocation |
       Capability::FlushInstructionCache;
 
   constexpr auto kUnimplementedCapabilities =
-      Capability::InlineHotPatch | Capability::MidHook |
-      Capability::RegisterContext | Capability::SoftwareBreakpoint |
-      Capability::HardwareBreakpoint | Capability::GeneratedCode;
+      Capability::MidHook | Capability::RegisterContext |
+      Capability::SoftwareBreakpoint | Capability::HardwareBreakpoint |
+      Capability::GeneratedCode | Capability::PageTrapPatching;
 
   CHECK((platform::Capabilities() & kUnimplementedCapabilities) ==
         Capability::None);
@@ -121,6 +123,10 @@ TEST_CASE(
     CHECK(HasCapability(Capability::InstructionDecoding));
     CHECK(HasCapability(Capability::InstructionRelocation));
     CHECK(HasCapability(Capability::InlineColdPatch));
+    // InlineHotPatch == 0 (deprecated alias): HasCapability is vacuously
+    // true for it; assert the value instead.
+    CHECK(static_cast<std::uint64_t>(Capability::InlineHotPatch) == 0);
+    CHECK_FALSE(HasCapability(Capability::PageTrapPatching));
     CHECK(HasCapability(Capability::ThreadCoordination));
     CHECK(HasCapability(Capability::FunctionHook));
   }
@@ -131,10 +137,11 @@ TEST_CASE(
     CHECK_FALSE(HasCapability(Capability::InstructionDecoding));
     CHECK_FALSE(HasCapability(Capability::InstructionRelocation));
     CHECK_FALSE(HasCapability(Capability::InlineColdPatch));
+    CHECK(static_cast<std::uint64_t>(Capability::InlineHotPatch) == 0);
+    CHECK_FALSE(HasCapability(Capability::PageTrapPatching));
     CHECK_FALSE(HasCapability(Capability::ThreadCoordination));
     CHECK_FALSE(HasCapability(Capability::FunctionHook));
   }
-  CHECK_FALSE(HasCapability(Capability::InlineHotPatch));
   CHECK_FALSE(HasCapability(Capability::GeneratedCode));
   CHECK_FALSE(HasCapability(Capability::SoftwareBreakpoint));
 }

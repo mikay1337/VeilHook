@@ -18,6 +18,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <vector>
 
 #include "VeilHook/Error.hpp"
 #include "VeilHook/Export.hpp"
@@ -67,6 +69,12 @@ class Trampoline
   [[nodiscard]] VEILHOOK_API auto continuation_address() const noexcept
       -> std::uint64_t;
 
+  // The exact displaced source bytes this trampoline was planned from
+  // (Stage 8: fed to emit_relocated_code(); ADR-0015). Guarantee: the bytes
+  // are the validated input of the relocation plan, not a later re-read.
+  [[nodiscard]] VEILHOOK_API auto displaced_bytes() const noexcept
+      -> std::span<const std::byte>;
+
  private:
   friend VEILHOOK_API auto CreatePlatformTrampoline(
       InstructionDecoder& decoder, MemoryOperations& memory,
@@ -74,8 +82,8 @@ class Trampoline
 
   Trampoline(Allocation allocation, std::uint64_t target_address,
              std::size_t displaced_size, std::size_t continuation_offset,
-             std::uint64_t continuation_address,
-             std::size_t code_size) noexcept;
+             std::uint64_t continuation_address, std::size_t code_size,
+             std::vector<std::byte> displaced_bytes) noexcept;
 
   Allocation allocation_;
   std::uint64_t target_address_ = 0;
@@ -83,6 +91,7 @@ class Trampoline
   std::size_t continuation_offset_ = 0;
   std::uint64_t continuation_address_ = 0;
   std::size_t code_size_ = 0;
+  std::vector<std::byte> displaced_bytes_;
 };
 
 // Builds a validated x64 trampoline for the displaced block beginning at the

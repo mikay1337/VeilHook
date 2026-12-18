@@ -21,6 +21,11 @@ if (VEILHOOK_COMPILER_MSVC OR VEILHOOK_COMPILER_CLANG_CL)
         # for STL members, and there is no portable way to export them, so it
         # is disabled project-wide instead of sprinkling pragmas.
         /wd4251
+        # C4275 fires on CodeBuilder (VEILHOOK_API) deriving from
+        # asmjit::x86::Assembler, whose interface is header-inline; the base
+        # carries no dll state (consumers compile the same AsmJit headers
+        # and link the installed AsmJit), so the warning is benign.
+        /wd4275
         /w14244   # 'operator': signed/unsigned mismatch
         /w14254   # operator on constant
         /w14263   # member function does not override any base class virtual

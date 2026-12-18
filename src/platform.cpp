@@ -17,9 +17,12 @@ namespace
 // Stage 5 adds the Safe coldpatch function hook (FunctionHook). Stage 7
 // (ADR-0013) implements the page-trap strategy internally, but
 // PageTrapPatching stays ABSENT until the execution gate's context
-// preservation is proven and the ADR is accepted (§7.4-7.5); the other
-// interception kinds are likewise absent (PRD §10.3: unsupported
-// functionality returns capability errors instead of placeholder code).
+// preservation is proven and the ADR is accepted (§7.4-7.5). Stage 8
+// (ADR-0015) adds generated-code hooks (GeneratedCode): the AsmJit-backed
+// CodeBuilder facade, two-pass emission, and terminal/stack/callee-saved
+// validation. The other interception kinds are likewise absent (PRD §10.3:
+// unsupported functionality returns capability errors instead of placeholder
+// code).
 //
 // `static` rather than an anonymous namespace: it restricts linkage with fewer
 // lines and without changing name lookup.
@@ -31,7 +34,8 @@ namespace
            Capability::ExecutableAllocation | Capability::NearAllocation |
            Capability::FlushInstructionCache | Capability::InstructionDecoding |
            Capability::InstructionRelocation | Capability::InlineColdPatch |
-           Capability::ThreadCoordination | Capability::FunctionHook;
+           Capability::ThreadCoordination | Capability::FunctionHook |
+           Capability::GeneratedCode;
   }
   else
   {

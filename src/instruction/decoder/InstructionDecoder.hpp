@@ -223,6 +223,15 @@ struct DecodedInstruction
   BranchInfo branch{};
   bool has_rip_relative_operand = false;
 
+  // Stage 8 analysis metadata (PRD §6.5; ADR-0015): one bit per 64-bit GPR
+  // hardware number (0=rax ... 15=r15) for registers this instruction writes
+  // (explicit destinations plus implicit writes: e.g. `cpuid` writes
+  // rax/rbx/rcx/rdx, `mul` writes rdx:rax). `clobbers_analyzed` is false when
+  // the backend cannot state the full written-register set; structural Safe
+  // validation rejects such instructions, Unsafe admits them.
+  std::uint16_t written_gpr_mask = 0;
+  bool clobbers_analyzed = false;
+
   bool supported = false;
   UnsupportedReason unsupported_reason = UnsupportedReason::None;
 };

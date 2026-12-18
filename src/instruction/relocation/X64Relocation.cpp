@@ -234,8 +234,8 @@ auto ResolveBranchTarget(const DecodedInstruction& decoded,
                          std::uint64_t trampoline_address,
                          const std::vector<PlannedItem>& items,
                          const std::vector<std::size_t>& relocated_offsets,
-                         std::size_t continuation_offset, bool& internal)
-    -> Result<std::uint64_t>
+                         std::size_t continuation_offset, bool& internal,
+                         bool inline_block = false) -> Result<std::uint64_t>
 {
   const auto target = decoded.branch.target;
   internal = false;
@@ -247,7 +247,11 @@ auto ResolveBranchTarget(const DecodedInstruction& decoded,
   if (difference == displaced_size)
   {
     internal = true;
-    return trampoline_address + continuation_offset;
+    // Trampoline mode targets its appended continuation transfer (which
+    // jumps to the continuation). Inline mode has no transfer: the branch
+    // goes directly to the original continuation address (ADR-0015).
+    return inline_block ? source_address + displaced_size
+                        : trampoline_address + continuation_offset;
   }
 
   for (std::size_t i = 0; i < items.size(); ++i)
@@ -306,6 +310,22 @@ auto BuildPlan(InstructionDecoder& decoder, const RelocationRequest& request,
 
   std::vector<std::size_t> offsets;
   std::size_t continuation_offset = 0;
+  const bool inline_block = request.mode == RelocationMode::InlineBlock;
+
+  // Inline blocks widen every short branch to rel32 up front: the layout is
+  // then independent of the emission address, which the Stage 8 two-pass
+  // protocol requires (ADR-0015).
+  if (inline_block)
+  {
+    for (auto& item : items)
+    {
+      if (item.form == InstructionForm::ShortBranch)
+      {
+        item.promoted = true;
+        item.emitted_size = item.conditional_branch ? 6 : 5;
+      }
+    }
+  }
 
   // Short branches are widened only when their relocated displacement no
   // longer fits rel8. Promotions are monotonic; each promotion recomputes the
@@ -326,10 +346,10 @@ auto BuildPlan(InstructionDecoder& decoder, const RelocationRequest& request,
       }
 
       bool internal = false;
-      auto target =
-          ResolveBranchTarget(item.decoded, request.source_address,
-                              displaced_size, request.trampoline_address, items,
-                              offsets, continuation_offset, internal);
+      auto target = ResolveBranchTarget(
+          item.decoded, request.source_address, displaced_size,
+          request.trampoline_address, items, offsets, continuation_offset,
+          internal, inline_block);
       if (!target) { return std::unexpected(target.error()); }
 
       const auto from =
@@ -364,11 +384,13 @@ auto BuildPlan(InstructionDecoder& decoder, const RelocationRequest& request,
   }
 
   RelocationPlan plan{};
+  plan.mode = request.mode;
   plan.displaced_size = displaced_size;
   plan.continuation_offset = continuation_offset;
   plan.trampoline_address = request.trampoline_address;
   plan.continuation_target = continuation_target;
-  plan.bytes.reserve(continuation_offset + 5);
+  plan.bytes.reserve(continuation_offset +
+                     (inline_block ? std::size_t{0} : std::size_t{5}));
   plan.instructions.reserve(items.size());
 
   for (std::size_t i = 0; i < items.size(); ++i)
@@ -423,7 +445,7 @@ auto BuildPlan(InstructionDecoder& decoder, const RelocationRequest& request,
         auto target =
             ResolveBranchTarget(decoded, request.source_address, displaced_size,
                                 request.trampoline_address, items, offsets,
-                                continuation_offset, internal);
+                                continuation_offset, internal, inline_block);
         if (!target) { return std::unexpected(target.error()); }
 
         const auto next = new_address + item.emitted_size;
@@ -447,7 +469,7 @@ auto BuildPlan(InstructionDecoder& decoder, const RelocationRequest& request,
         auto target =
             ResolveBranchTarget(decoded, request.source_address, displaced_size,
                                 request.trampoline_address, items, offsets,
-                                continuation_offset, internal);
+                                continuation_offset, internal, inline_block);
         if (!target) { return std::unexpected(target.error()); }
 
         if (!item.promoted)
@@ -499,18 +521,22 @@ auto BuildPlan(InstructionDecoder& decoder, const RelocationRequest& request,
     plan.instructions.push_back(info);
   }
 
-  // Mandatory continuation transfer to the first byte after the displaced
-  // block (ADR-0004 §C.5, instruction-relocation.md §4).
-  const auto continuation_address =
-      request.trampoline_address + continuation_offset;
-  const auto continuation_end = continuation_address + 5;
-  if (!FitsRel32(continuation_end, continuation_target))
+  if (!inline_block)
   {
-    return Fail(ErrorCode::RelocationOutOfRange,
-                "continuation transfer is out of rel32 range");
+    // Mandatory continuation transfer to the first byte after the displaced
+    // block (ADR-0004 §C.5, instruction-relocation.md §4). Inline blocks
+    // (ADR-0015) fall through instead.
+    const auto continuation_address =
+        request.trampoline_address + continuation_offset;
+    const auto continuation_end = continuation_address + 5;
+    if (!FitsRel32(continuation_end, continuation_target))
+    {
+      return Fail(ErrorCode::RelocationOutOfRange,
+                  "continuation transfer is out of rel32 range");
+    }
+    plan.bytes.push_back(std::byte{0xE9});
+    AppendUint32(plan.bytes, Rel32Bytes(continuation_end, continuation_target));
   }
-  plan.bytes.push_back(std::byte{0xE9});
-  AppendUint32(plan.bytes, Rel32Bytes(continuation_end, continuation_target));
   plan.total_size = plan.bytes.size();
 
   auto validated = ValidateRelocationPlan(decoder, plan);

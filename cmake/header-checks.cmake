@@ -36,9 +36,16 @@ foreach (header IN LISTS VEILHOOK_PUBLIC_HEADERS)
     set(target_name "veilhook_header_check_${header_name}")
 
     add_library(${target_name} OBJECT "${tu}")
+    # Compile against the same PUBLIC dependency interface as consumers
+    # (AsmJit include directories since ADR-0015): link the flag-config
+    # targets plus the AsmJit target directly. Linking VeilHook itself would
+    # create a cycle: the checks are dependencies of VeilHook below.
     target_link_libraries(${target_name}
         PRIVATE VeilHook::cxx_flags VeilHook::warnings VeilHook::config
                 VeilHook::sanitizers)
+    if (TARGET asmjit::asmjit)
+        target_link_libraries(${target_name} PRIVATE asmjit::asmjit)
+    endif()
     target_include_directories(${target_name}
         PRIVATE "${PROJECT_SOURCE_DIR}/include")
 

@@ -12,6 +12,7 @@
 // surface (Hook.hpp: HookBuilder, HookId lifecycle, GetOriginal).
 //==============================================================================
 
+#include "VeilHook/CodeBuilder.hpp"
 #include "VeilHook/Error.hpp"
 #include "VeilHook/Export.hpp"
 #include "VeilHook/Hook.hpp"

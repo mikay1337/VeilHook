@@ -94,6 +94,126 @@ auto AbsoluteTarget(const ZydisDecodedInstruction& instruction,
   return static_cast<std::uint64_t>(target);
 }
 
+// Hardware bit for a GPR register's largest enclosing form, for the Stage 8
+// register-access metadata. Non-GPR registers (segment, XMM, flags, ...) yield
+// 0: only general-purpose writes matter to callee-saved discipline.
+auto GprBit(ZydisRegister reg) noexcept -> std::uint16_t
+{
+  if (reg == ZYDIS_REGISTER_NONE) { return 0; }
+  const ZydisRegister largest =
+      ZydisRegisterGetLargestEnclosing(ZYDIS_MACHINE_MODE_LONG_64, reg);
+  switch (largest)
+  {
+    case ZYDIS_REGISTER_RAX: return static_cast<std::uint16_t>(1U << 0U);
+    case ZYDIS_REGISTER_RCX: return static_cast<std::uint16_t>(1U << 1U);
+    case ZYDIS_REGISTER_RDX: return static_cast<std::uint16_t>(1U << 2U);
+    case ZYDIS_REGISTER_RBX: return static_cast<std::uint16_t>(1U << 3U);
+    case ZYDIS_REGISTER_RSP: return static_cast<std::uint16_t>(1U << 4U);
+    case ZYDIS_REGISTER_RBP: return static_cast<std::uint16_t>(1U << 5U);
+    case ZYDIS_REGISTER_RSI: return static_cast<std::uint16_t>(1U << 6U);
+    case ZYDIS_REGISTER_RDI: return static_cast<std::uint16_t>(1U << 7U);
+    case ZYDIS_REGISTER_R8: return static_cast<std::uint16_t>(1U << 8U);
+    case ZYDIS_REGISTER_R9: return static_cast<std::uint16_t>(1U << 9U);
+    case ZYDIS_REGISTER_R10: return static_cast<std::uint16_t>(1U << 10U);
+    case ZYDIS_REGISTER_R11: return static_cast<std::uint16_t>(1U << 11U);
+    case ZYDIS_REGISTER_R12: return static_cast<std::uint16_t>(1U << 12U);
+    case ZYDIS_REGISTER_R13: return static_cast<std::uint16_t>(1U << 13U);
+    case ZYDIS_REGISTER_R14: return static_cast<std::uint16_t>(1U << 14U);
+    case ZYDIS_REGISTER_R15: return static_cast<std::uint16_t>(1U << 15U);
+    default: return 0;
+  }
+}
+
+// Stage 8 written-register mask + analyzed flag. Explicit writes come from
+// operand actions; implicit effects are recognized for the common GPR
+// instructions. Everything else is conservatively ... analyzed=false only
+// when the instruction plausibly has an implicit GPR write we do not model
+// (string ops, multiply/divide families, privileged/IO/system transfers);
+// plain instructions with only explicit operands are analyzed.
+auto ComputeWrittenGprs(
+    const ZydisDecodedInstruction& instruction,
+    const std::array<ZydisDecodedOperand, ZYDIS_MAX_OPERAND_COUNT>& operands,
+    bool& analyzed) noexcept -> std::uint16_t
+{
+  std::uint16_t mask = 0;
+  const auto visible =
+      std::min(static_cast<std::size_t>(instruction.operand_count_visible),
+               static_cast<std::size_t>(ZYDIS_MAX_OPERAND_COUNT));
+  for (std::size_t i = 0; i < visible; ++i)
+  {
+    const ZydisDecodedOperand& source = operands[i];
+    if (source.visibility == ZYDIS_OPERAND_VISIBILITY_HIDDEN) { continue; }
+    if (source.type != ZYDIS_OPERAND_TYPE_REGISTER) { continue; }
+    if ((source.actions &
+         (ZYDIS_OPERAND_ACTION_WRITE | ZYDIS_OPERAND_ACTION_CONDWRITE)) != 0)
+    {
+      mask |= GprBit(source.reg.value);
+    }
+  }
+
+  analyzed = true;
+  const ZydisMnemonic mnemonic = instruction.mnemonic;
+  auto bit = [](unsigned n) noexcept -> std::uint16_t
+  { return static_cast<std::uint16_t>(1U << n); };
+  // Implicit multi-register results.
+  if (mnemonic == ZYDIS_MNEMONIC_CPUID)
+  {
+    mask |= bit(0) | bit(1) | bit(2) | bit(3);  // eax/ebx/ecx/edx_leaf
+  }
+  else if (mnemonic == ZYDIS_MNEMONIC_MUL || mnemonic == ZYDIS_MNEMONIC_DIV ||
+           mnemonic == ZYDIS_MNEMONIC_IDIV)
+  {
+    // 8/16-bit forms write ax/dx:ax; covered regardless of width.
+    mask |= bit(0) | bit(2);
+  }
+  else if (mnemonic == ZYDIS_MNEMONIC_LODSB ||
+           mnemonic == ZYDIS_MNEMONIC_LODSW ||
+           mnemonic == ZYDIS_MNEMONIC_LODSD ||
+           mnemonic == ZYDIS_MNEMONIC_LODSQ ||
+           mnemonic == ZYDIS_MNEMONIC_MOVSB ||
+           mnemonic == ZYDIS_MNEMONIC_MOVSW ||
+           mnemonic == ZYDIS_MNEMONIC_MOVSD ||
+           mnemonic == ZYDIS_MNEMONIC_MOVSQ ||
+           mnemonic == ZYDIS_MNEMONIC_CMPSB ||
+           mnemonic == ZYDIS_MNEMONIC_CMPSW ||
+           mnemonic == ZYDIS_MNEMONIC_CMPSD ||
+           mnemonic == ZYDIS_MNEMONIC_CMPSQ ||
+           mnemonic == ZYDIS_MNEMONIC_SCASB ||
+           mnemonic == ZYDIS_MNEMONIC_SCASW ||
+           mnemonic == ZYDIS_MNEMONIC_SCASD ||
+           mnemonic == ZYDIS_MNEMONIC_SCASQ ||
+           mnemonic == ZYDIS_MNEMONIC_STOSB ||
+           mnemonic == ZYDIS_MNEMONIC_STOSW ||
+           mnemonic == ZYDIS_MNEMONIC_STOSD ||
+           mnemonic == ZYDIS_MNEMONIC_STOSQ ||
+           mnemonic == ZYDIS_MNEMONIC_OUTSB ||
+           mnemonic == ZYDIS_MNEMONIC_OUTSW || mnemonic == ZYDIS_MNEMONIC_OUTSD)
+  {
+    mask |= bit(6) | bit(7);  // rsi/rdi
+  }
+  else if (mnemonic == ZYDIS_MNEMONIC_RDTSC ||
+           mnemonic == ZYDIS_MNEMONIC_RDTSCP)
+  {
+    mask |= bit(0) | bit(2);
+  }
+  else if (mnemonic == ZYDIS_MNEMONIC_XGETBV ||
+           mnemonic == ZYDIS_MNEMONIC_XSETBV)
+  {
+    mask |= bit(0) | bit(2);
+  }
+  else if (instruction.meta.category == ZYDIS_CATEGORY_STRINGOP ||
+           instruction.meta.category == ZYDIS_CATEGORY_IO ||
+           instruction.meta.category == ZYDIS_CATEGORY_IOSTRINGOP ||
+           instruction.meta.category == ZYDIS_CATEGORY_SYSCALL ||
+           instruction.meta.category == ZYDIS_CATEGORY_SYSRET ||
+           instruction.meta.category == ZYDIS_CATEGORY_INTERRUPT ||
+           (instruction.attributes & ZYDIS_ATTRIB_IS_PRIVILEGED) != 0)
+  {
+    analyzed = false;
+  }
+  return mask;
+}
+
 auto TranslateOperand(const ZydisDecodedInstruction& instruction,
                       const ZydisDecodedOperand& source, std::uint64_t address,
                       bool& rip_relative) -> Operand
@@ -392,6 +512,13 @@ auto DecodeWithZydis(const ZydisDecoder& zydis,
     {
       decoded.branch.indirect = true;
     }
+  }
+
+  {
+    bool clobbers_analyzed = false;
+    decoded.written_gpr_mask =
+        ComputeWrittenGprs(instruction, zydis_operands, clobbers_analyzed);
+    decoded.clobbers_analyzed = clobbers_analyzed;
   }
 
   decoded.unsupported_reason = UnsupportedReasonFor(instruction, decoded);

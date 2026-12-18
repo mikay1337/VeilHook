@@ -92,12 +92,19 @@ include(cmake/warnings.cmake)
 #==============================================================================
 if (VEILHOOK_SUPPORTED_CONFIGURATION)
     include(cmake/zydis.cmake)
+    # AsmJit is the Stage 8 x86/x64 code-generation backend (PRD §6.5,
+    # ADR-0015): the public CodeBuilder derives from
+    # asmjit::x86::Assembler, so AsmJit is a PUBLIC, installed dependency.
+    # Its headers reach consumers; the installed package finds its exported
+    # asmjit::asmjit target with find_dependency(asmjit CONFIG).
+    include(cmake/asmjit.cmake)
 endif()
 
 #==============================================================================
 # Library target
 #==============================================================================
 set(VEILHOOK_SOURCES
+    src/codegen/AsmJitCodeBuilder.cpp
     src/error.cpp
     src/hook/HookRegistry.cpp
     src/instruction/decoder/PlatformDecoder.cpp
@@ -132,6 +139,7 @@ endif()
 
 set(VEILHOOK_PUBLIC_HEADERS
     include/VeilHook/VeilHook.hpp
+    include/VeilHook/CodeBuilder.hpp
     include/VeilHook/Error.hpp
     include/VeilHook/Export.hpp
     include/VeilHook/Hook.hpp
@@ -171,6 +179,25 @@ target_link_libraries(VeilHook
 
 if (VEILHOOK_SUPPORTED_CONFIGURATION)
     target_link_libraries(VeilHook PRIVATE $<BUILD_INTERFACE:Zydis::Zydis>)
+    # AsmJit (Stage 8 codegen, ADR-0015) is public: CodeBuilder derives from
+    # asmjit::x86::Assembler, so consumers need its headers and library. In
+    # the build tree link the build target directly; in the install interface
+    # name the package target exported by AsmJit's own install rules
+    # (asmjit::asmjit), found by VeilHookConfig.cmake via
+    # find_dependency(asmjit CONFIG). This applies to both static and shared
+    # builds: callback code compiles against AsmJit on the consumer side.
+    target_link_libraries(VeilHook PUBLIC
+        $<BUILD_INTERFACE:asmjit::asmjit>
+        $<INSTALL_INTERFACE:asmjit::asmjit>)
+    # ASan is a whole-binary property (cmake/toolchain.cmake): the sanitizer
+    # interface (PUBLIC on VeilHook) instruments every consumer but not the
+    # AsmJit archive, whose ABI fingerprint then mismatches (LNK2038 on
+    # annotate_string/vector/optional). Propagate the same flags to AsmJit's
+    # own objects so the archives agree.
+    if (VEILHOOK_ENABLE_ASAN)
+        target_compile_options(asmjit PRIVATE ${VEILHOOK_SANITIZER_FLAGS})
+        target_link_options(asmjit PRIVATE ${VEILHOOK_SANITIZER_FLAGS})
+    endif()
     # A static VeilHook archive does not absorb the Zydis archive: consumers of
     # an installed static build must link Zydis too. Keep the build-tree target
     # in the build interface and name the installed Zydis::Zydis package target

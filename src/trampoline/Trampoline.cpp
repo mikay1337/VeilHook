@@ -186,7 +186,8 @@ Trampoline::Trampoline(Trampoline&& other) noexcept
       displaced_size_(other.displaced_size_),
       continuation_offset_(other.continuation_offset_),
       continuation_address_(other.continuation_address_),
-      code_size_(other.code_size_)
+      code_size_(other.code_size_),
+      displaced_bytes_(std::move(other.displaced_bytes_))
 {
   other.target_address_ = 0;
   other.displaced_size_ = 0;
@@ -205,6 +206,7 @@ auto Trampoline::operator=(Trampoline&& other) noexcept -> Trampoline&
     continuation_offset_ = other.continuation_offset_;
     continuation_address_ = other.continuation_address_;
     code_size_ = other.code_size_;
+    displaced_bytes_ = std::move(other.displaced_bytes_);
     other.target_address_ = 0;
     other.displaced_size_ = 0;
     other.continuation_offset_ = 0;
@@ -218,13 +220,15 @@ Trampoline::Trampoline(Allocation allocation, std::uint64_t target_address,
                        std::size_t displaced_size,
                        std::size_t continuation_offset,
                        std::uint64_t continuation_address,
-                       std::size_t code_size) noexcept
+                       std::size_t code_size,
+                       std::vector<std::byte> displaced_bytes) noexcept
     : allocation_(std::move(allocation)),
       target_address_(target_address),
       displaced_size_(displaced_size),
       continuation_offset_(continuation_offset),
       continuation_address_(continuation_address),
-      code_size_(code_size)
+      code_size_(code_size),
+      displaced_bytes_(std::move(displaced_bytes))
 {
 }
 
@@ -259,6 +263,9 @@ auto Trampoline::continuation_offset() const noexcept -> std::size_t
 
 auto Trampoline::continuation_address() const noexcept -> std::uint64_t
 { return continuation_address_; }
+
+auto Trampoline::displaced_bytes() const noexcept -> std::span<const std::byte>
+{ return displaced_bytes_; }
 
 auto CreatePlatformTrampoline(InstructionDecoder& decoder,
                               MemoryOperations& memory,
@@ -416,7 +423,8 @@ auto CreatePlatformTrampoline(InstructionDecoder& decoder,
 
   return Trampoline(std::move(allocation), request.target_address,
                     displaced_size, plan.continuation_offset,
-                    plan.continuation_target, plan.total_size);
+                    plan.continuation_target, plan.total_size,
+                    std::move(source));
 }
 
 }  // namespace VeilHook

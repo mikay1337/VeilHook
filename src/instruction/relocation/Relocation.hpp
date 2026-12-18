@@ -51,12 +51,23 @@ inline constexpr std::uint64_t kX64MinRel8AsUnsigned =
 // actual address the relocated stream will execute at, used to recompute every
 // relative displacement before publication.
 //------------------------------------------------------------------------------
+// Output shape of a relocation plan (ADR-0015). `Trampoline` is the Stage 3
+// artifact (relocated block + trailing continuation transfer); `InlineBlock`
+// is the Stage 8 CodeBuilder inlined form (relocated block only, natural
+// fall-through into the generated stream that follows it).
+enum class RelocationMode : std::uint8_t
+{
+  Trampoline,
+  InlineBlock,
+};
+
 struct RelocationRequest
 {
   std::uint64_t source_address = 0;
   std::span<const std::byte> source_bytes;
   std::size_t minimum_displaced_size = 0;
   std::uint64_t trampoline_address = 0;
+  RelocationMode mode = RelocationMode::Trampoline;
 };
 
 struct RelocatedInstruction
@@ -85,6 +96,9 @@ struct RelocatedInstruction
 
 struct RelocationPlan
 {
+  // RelocationRequest::mode; Trampoline plans end with the continuation
+  // transfer, InlineBlock plans end at the fall-through end of the block.
+  RelocationMode mode = RelocationMode::Trampoline;
   std::size_t displaced_size = 0;
   std::size_t continuation_offset = 0;
   std::size_t total_size = 0;

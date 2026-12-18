@@ -249,16 +249,35 @@ report §6). Coldpatch remains an independent path.
 
 ## Stage 8 — CodeHook and CodeBuilder x64
 
-- [ ] `CreateCodeHook`
-- [ ] Mutable x64 `CodeBuilder` facade
-- [ ] AsmJit x64 backend integration
-- [ ] Relocated-code and continuation emission
-- [ ] Terminal-flow validation
+Status: `[~]` implementation complete and verified locally; hosted CI and
+owner sign-off pending. ADR-0015 records the adopted design (`CodeBuilder`
+inherits `asmjit::x86::Assembler`; AsmJit public + installed; inline
+`emit_relocated_code()`; CFG Structural Safe validation — terminal flow,
+stack state, Safe-mode callee-saved discipline; register-clobber beyond
+callee-saved and flags tracking deferred). ADR-0014 (facade) is superseded.
+Implemented (uncommitted on `v2` @ `ddbba1a`):
+`include/VeilHook/CodeBuilder.hpp` (inherited Assembler, four helpers,
+`CreateCodeHook`), `src/codegen/AsmJitCodeBuilder.cpp` + `CodeBuilderPass.hpp`
+(two-pass emission), inline relocation mode in the Stage 3 planner,
+`ValidateCodeHookBuffer` (CFG stream validator), registry `GeneratedCode`
+dispatch, `Capability::GeneratedCode` advertised.
+Verified locally: all five presets build and pass `ctest` (19–20 suites),
+Stage 8 suite 11 cases / 343 assertions. Hosted CI has not run for Stage 8.
+Deferred: clobber/flags tracking beyond callee-saved writes, public
+`PageTrapPatching` exposure (ADR-0013 §8 gaps).
+
+- [x] `CreateCodeHook`
+- [x] Mutable x64 `CodeBuilder` (inherits the AsmJit Assembler)
+- [x] AsmJit x64 backend integration
+- [x] Relocated-code and continuation emission
+- [x] Terminal-flow validation
 
 **Acceptance criteria**
 
-- [ ] Generated code validated and executable for the documented subset.
-- [ ] No patch can be committed before code generation validates.
+- [x] Generated code validated and executable for the documented subset.
+- [x] No patch can be committed before code generation validates.
+
+**Evidence:** [`docs/implementation/stage-reports/stage-8.md`](stage-reports/stage-8.md)
 
 ---
 

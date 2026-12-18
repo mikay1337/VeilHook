@@ -5,8 +5,19 @@ include(CMakeFindDependencyMacro)
 # Static VeilHook links the Zydis decoder PRIVATE to the library; static
 # consumers still need the imported target to resolve at link time. Zydis is an
 # internal implementation detail and never appears in VeilHook's public headers.
+# AsmJit (Stage 8 codegen, ADR-0015) is public: the public CodeBuilder derives
+# from asmjit::x86::Assembler, so consumers need the exported asmjit::asmjit
+# target (headers included) in both static and shared builds.
 # Unsupported configurations do not compile a Zydis backend; shared builds
 # embed it.
+if (@VEILHOOK_SUPPORTED_CONFIGURATION@)
+    set(_veilhook_saved_prefix_path "${CMAKE_PREFIX_PATH}")
+    list(APPEND CMAKE_PREFIX_PATH "${PACKAGE_PREFIX_DIR}")
+    find_dependency(asmjit CONFIG)
+    set(CMAKE_PREFIX_PATH "${_veilhook_saved_prefix_path}")
+    unset(_veilhook_saved_prefix_path)
+endif()
+
 if (NOT @VEILHOOK_BUILD_SHARED@ AND @VEILHOOK_SUPPORTED_CONFIGURATION@)
     set(_veilhook_saved_prefix_path "${CMAKE_PREFIX_PATH}")
     list(APPEND CMAKE_PREFIX_PATH "${PACKAGE_PREFIX_DIR}")

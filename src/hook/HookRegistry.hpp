@@ -96,6 +96,16 @@ struct HookEntry
   void* owned_bundle = nullptr;
   void (*destroy_owned_bundle)(void*) noexcept = nullptr;
 
+  // Stage 8 generated-code hook (ADR-0015). When set, `detour_allocation`
+  // holds the validated user-generated body instead of the synthesized stub
+  // jumps above; the trampoline is still created for call_original /
+  // GetOriginal. The entry keeps the deleter for the erased callback
+  // storage (the user's `void(CodeBuilder&)` callable), destroyed on final
+  // reclamation.
+  bool is_code_hook = false;
+  void* code_callback_storage = nullptr;
+  void (*destroy_code_callback_storage)(void*) noexcept = nullptr;
+
   [[nodiscard]] auto entry_address() const noexcept -> std::uintptr_t
   { return trampoline.has_value() ? trampoline->address() : 0; }
 };

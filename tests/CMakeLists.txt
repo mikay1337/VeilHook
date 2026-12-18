@@ -19,6 +19,7 @@ set(VEILHOOK_TEST_SOURCES
     test_decoder_boundaries.cpp
     test_decoder_fuzz.cpp
     test_decoder_unsupported.cpp
+    test_code_hook.cpp
     test_error.cpp
     test_hook.cpp
     test_hook_stage6.cpp

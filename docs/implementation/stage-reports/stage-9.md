@@ -1,12 +1,14 @@
 # Stage 9 — CreateRegisterHook and initial MidHook (entry-boundary)
 
-- Status: **substantially complete; owner sign-off pending.**
+- Status: **complete and signed off by owner (2026-12-19)** — ADR-0016 is
+  **Accepted** (foreign sign-off below).
   ADR-0016 scoped the owner-approved (2026-12-18) entry-boundary form:
   the hook fires at function entry on the pre-prologue saved context;
   true mid-function sites are a deferred follow-on and
   `Capability::MidHook` stays absent.
-- Date: 2026-12-18
-- Branch: `v2` (uncommitted at time of writing; see §6 for commit/CI.)
+- Date: 2026-12-18 (implementation); signed off 2026-12-19
+- Branch: `v2` @ `5bd7ccd` (committed `0e32edf`, `5bd7ccd`);
+  hosted CI run `50359031972` passed (see §7).
 - Scope: PRD §6.6 register-context API and §12 Stage 9 only. No software/
   hardware breakpoints (Stages 10/11), no mid-function site API. Stage
   6/7 guarantees (callback lifetime, RDI regression, patch transactions,
@@ -195,12 +197,11 @@ All commands run locally (under `vcvars64.bat` where needed):
 ## 6. Unresolved items
 
 - **Hosted run `50341258726` (`0e32edf`) failed on `clang-tidy` only**
-  (8/9 jobs green; see §5). The tidy findings are fixed in the follow-up
-  commit and re-verified locally with CI's exact invocation; the
-  confirmatory hosted run is recorded in §7.
-- **Owner sign-off pending.** ADR-0016 is Accepted (owner approval
-  2026-12-18, §4); Stage 9 is signed off when the owner confirms on the
-  evidence above (§4–§5).
+  (8/9 jobs green; see §5). The tidy findings were fixed in `5bd7ccd`
+  and re-verified locally with CI's exact invocation; the confirmatory
+  hosted run `50359031972` passed (§7).
+- **Owner sign-off — granted 2026-12-19.** ADR-0016 is Accepted (see its
+  §4); Stage 9 is signed off on the evidence above (§4–§5, §7).
 - **True mid-function sites deferred** (`Capability::MidHook` absent).
   The follow-on reuses this saved-context representation unchanged:
   only the patch site, the saved `rip`, and the resume target change.
@@ -218,4 +219,10 @@ All commands run locally (under `vcvars64.bat` where needed):
 
 ## 7. Hosted CI final conclusion
 
-Pending — recorded after the push.
+**Passed.** Run `50359031972` on `5bd7ccd` (branch `v2`): all five
+presets (`msvc-x64-debug`, `msvc-x64-release`, `msvc-x64-shared`,
+`clang-cl-x64-debug`, `msvc-x64-asan`), clang-format, clang-tidy,
+`gate`, and `gate-x86` — 9/9 jobs green. The preceding run
+`50341258726` on `0e32edf` failed only the `clang-tidy` job (14
+`modernize-use-trailing-return-type` findings in the new test file;
+all build/format/gate jobs passed), fixed in `5bd7ccd`.

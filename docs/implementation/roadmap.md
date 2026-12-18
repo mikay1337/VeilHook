@@ -301,7 +301,7 @@ Deferred: clobber/flags tracking beyond callee-saved writes, public
 - [x] Read-only callbacks cannot mutate.
 - [x] MidHook resumes at a correct instruction boundary. (Entry-boundary: resume is the trampoline entry, whose first byte is the correctly relocated displaced block; the continuation is `target + displaced_size` by construction. True mid-function sites are a deferred follow-on — ADR-0016 §3.)
 
-**Evidence:** [`docs/implementation/stage-reports/stage-9.md`](stage-reports/stage-9.md)
+**Evidence:** [`docs/implementation/stage-reports/stage-9.md`](stage-reports/stage-9.md) — signed off by owner 2026-12-19; ADR-0016 Accepted; hosted CI run `50359031972` passed 9/9.
 
 ---
 

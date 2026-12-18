@@ -2,8 +2,10 @@
 
 - Status: **Accepted**
 - Date: 2026-12-18
+- Last revised: 2026-12-19
 - Stage: 9 (PRD §6.6, §12 Stage 9)
-- Owner approval: approved (2026-12-18, "A: entry-boundary (Recommended)")
+- Owner approval: approved (2026-12-18, "A: entry-boundary (Recommended)");
+  Stage 9 signed off by the owner on 2026-12-19
 
 ## 1. Context
 
@@ -180,6 +182,7 @@ Deferred, documented:
 ## 4. Approval
 
 Accepted by the owner on 2026-12-18 ("A: entry-boundary (Recommended)").
+Stage 9 signed off by the owner on 2026-12-19.
 Implemented in `include/VeilHook/RegisterContext.hpp` (canonical context,
 proxies, signature inspection), `include/VeilHook/Hook.hpp`
 (`RegisterHookBundle`/`RegisterHookThunk`, `.target(RegisterHookTarget<...>)`
@@ -190,4 +193,6 @@ gating, reclamation coordination), the 1100s error codes in
 `tests/test_register_hook.cpp` (read-only type constraints, mutable
 writeback, individual proxies, all GPRs/flags, preservation, stack/ABI,
 multi-thread, nested dispatch) and
-`docs/implementation/stage-reports/stage-9.md`.
+`docs/implementation/stage-reports/stage-9.md`. Hosted CI run
+`50359031972` on `5bd7ccd` passed 9/9 (the preceding run `50341258726`
+failed only `clang-tidy` on test-only findings, fixed in `5bd7ccd`).

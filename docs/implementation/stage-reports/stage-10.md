@@ -1,7 +1,7 @@
 # Stage 10 — Software breakpoint
 
-- Status: **implementation complete; owner sign-off pending** — ADR-0010 is
-  **Accepted** (owner selections recorded below and in ADR-0010 §1, §2).
+- Status: **complete and signed off by owner (2026-12-19)** — ADR-0010 is
+  **Accepted** (owner selections recorded below and in ADR-0010 §1, §2, §5).
 - Date: 2026-12-19
 - Branch: `v2` @ `82615d0` (Stage 9 baseline `81bd64e`); hosted CI run
   `50375625074` passed 9/9 (see §7).
@@ -215,8 +215,8 @@ All commands run locally (under `vcvars64.bat` where needed):
 
 ## 6. Unresolved items
 
-- **Owner sign-off pending.** ADR-0010 is Accepted by the owner's Stage 10
-  selections; Stage 10 final review/sign-off remains.
+- **Owner sign-off — granted 2026-12-19.** ADR-0010 is Accepted (see its
+  §5); Stage 10 is signed off on the evidence above (§4–§5, §7).
 - **Hardware breakpoints are Stage 11.** The trigger vocabulary is declared,
   but every hardware build fails with `BreakpointScopeUnsupported`;
   `Capability::HardwareBreakpoint` stays absent. Per-thread scope and

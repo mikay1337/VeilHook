@@ -7,7 +7,8 @@
   breakpoints retain only the per-thread decisions below)
 - Owner approval: approved 2026-12-19 (Stage 10 scope: separate
   `BreakpointBuilder` + `BreakpointId` API; trampoline execute-and-return for
-  original-instruction handling; process VEH + single `0xCC` trap mechanism)
+  original-instruction handling; process VEH + single `0xCC` trap mechanism);
+  Stage 10 signed off by the owner on 2026-12-19
 
 ## 1. Context
 
@@ -177,7 +178,8 @@ Bounded limitations carried forward and documented:
 ## 5. Approval
 
 Accepted by the owner on 2026-12-19 with the Stage 10 selections recorded in
-§1 and §2. Implemented in `include/VeilHook/Breakpoint.hpp`,
+§1 and §2. Stage 10 signed off by the owner on 2026-12-19. Implemented in
+`include/VeilHook/Breakpoint.hpp`,
 `src/breakpoint/BreakpointRegistry.{hpp,cpp}`,
 `src/platform/windows/Win32SoftwareBreakpoint.cpp`,
 `src/platform/UnsupportedSoftwareBreakpoint.cpp`, the 900-series taxonomy in

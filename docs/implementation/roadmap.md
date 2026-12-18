@@ -307,7 +307,7 @@ Deferred: clobber/flags tracking beyond callee-saved writes, public
 
 ## Stage 10 — Software breakpoint
 
-Status: `[~]` implementation complete; owner sign-off pending. ADR-0010 is
+Status: `[x]` complete and signed off by owner (2026-12-19). ADR-0010 is
 **Accepted** (owner selections: separate `BreakpointBuilder` +
 `BreakpointId` API, trampoline execute-and-return, process VEH + single
 `0xCC` trap). Implemented on `v2`: `include/VeilHook/Breakpoint.hpp`,
@@ -331,7 +331,7 @@ debugger arbitration beyond VEH chain order, unload/teardown lifecycle.
 - [x] Unrelated exceptions are not swallowed.
 - [x] Removal does not free state referenced in flight.
 
-**Evidence:** [`docs/implementation/stage-reports/stage-10.md`](stage-reports/stage-10.md)
+**Evidence:** [`docs/implementation/stage-reports/stage-10.md`](stage-reports/stage-10.md) — signed off by owner 2026-12-19; ADR-0010 Accepted; hosted CI run `50375625074` passed 9/9.
 
 ---
 

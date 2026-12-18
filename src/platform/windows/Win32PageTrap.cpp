@@ -51,7 +51,10 @@
 //   +64   R8      +72  R9     +80  R10    +88  R11
 //   +96   RFLAGS  +104 XMM0..XMM15 (16 bytes each, +104..+360)
 //   +360  fault RIP (loaded into R11 first, then pushed after the switch)
-// Total 368 bytes.
+// Total 368 bytes. The TLS block (GateFrameStorage) has 16 bytes of slack
+// BELOW this base and 16 bytes above its end: restore-tail step 3 pushes
+// at base-8 before the step-3 slot is consumed by the stack switch, so the
+// base needs headroom below it (see ParkedFrameBase).
 //
 // Restore-tail order (load ordering is load-bearing; see BuildRestoreTail).
 // entry rsp = TLS frame base F, parked slots at F+off. R10 = GateData*.
@@ -121,14 +124,19 @@ struct GateWriter
 //          cmp rcx, 4                ; 48 83 F9 04   (Failed)
 //          je fail                   ; 74 08   (+8 from next ip)
 //          cmp rcx, 2                ; 48 83 F9 02   (Resolved)
-//          je resume                 ; 74 06   (+6 from next ip)
+//          je resume                 ; 74 0B   (+11 from next ip)
 //          jmp poll                  ; EB F2  (-14 from next ip)
-//   fail:  jmp qword [r10+16]        ; 49 FF 62 10
+//   fail:  lock dec dword [r10+32]   ; F0 41 FF 4A 20 (parked_waiters--:
+//                                     atomic, so the record/GateData
+//                                     reclaim once the dying threads
+//                                     drain -- FailPageTraps contract)
+//          jmp qword [r10+16]        ; 49 FF 62 10
 //   resume: jmp rel32 restore_tail   ; E9 rel32
 // Layout (offsets): poll 0..16 (17 bytes: mov3 cmp4 je2 cmp4 je2 jmp2),
-// fail at 17 (4 bytes -> resume at 21). je-fail at 7-8: next_ip 9, disp
-// +8 -> 17 (skips cmp4+je2+jmp2 = 8). je-resume at 13-14: next_ip 15,
-// disp +6 -> 21. The back-edge displacement is computed below.
+// fail at 17 (lock-dec 5 + jmp 4 = 9 bytes -> resume at 26). je-fail at
+// 7-8: next_ip 9, disp +8 -> 17 (skips cmp4+je2+jmp2 = 8). je-resume at
+// 13-14: next_ip 15, disp +11 -> 26. The back-edge displacement is
+// computed below.
 auto BuildPollStub(std::uint64_t stub_base, std::uint64_t restore_tail)
     -> std::vector<std::byte>
 {
@@ -147,13 +155,18 @@ auto BuildPollStub(std::uint64_t stub_base, std::uint64_t restore_tail)
   w.u8(0xF9);
   w.u8(0x02);  // cmp rcx, 2 (Resolved) (4)
   w.u8(0x74);
-  w.u8(0x06);  // je resume (+6)   (2)
+  w.u8(0x0B);  // je resume (+11)  (2)
   // jmp poll: back-edge to offset 0. disp = 0 - (current_size + 2).
   const auto back =
       static_cast<std::uint8_t>(-static_cast<std::int32_t>(w.code.size()) - 2);
   w.u8(0xEB);
   w.u8(back);  // jmp poll         (2)
-  // fail: jmp [r10+16]
+  // fail: parked_waiters-- (atomic; see layout comment), then jmp [r10+16]
+  w.u8(0xF0);
+  w.u8(0x41);
+  w.u8(0xFF);
+  w.u8(0x4A);
+  w.u8(0x20);
   w.u8(0x49);
   w.u8(0xFF);
   w.u8(0x62);
@@ -199,13 +212,20 @@ auto BuildRestoreTail() -> std::vector<std::byte>
   w.u8(0x9C);
   w.u8(0x24);
   w.u32(360);
-  // 6.5 sub dword [r10+32], 1  (parked_waiters-- while r10 = GateData*)
-  //    41 83 6A 20 01 : sub dword ptr [r10+0x20], 1
+  // parked_waiters-- while r10 = GateData*. LOCK DEC dword [r10+32]:
+  // an atomic decrement (a plain sub is a read-modify-write race when
+  // two threads leave the same gate; the parked counter is the
+  // reclamation authority, so a lost update could undercount and allow
+  // reuse while a thread still polls). F0 41 FF 4A 20: LOCK, REX.B
+  // (extends rm to r10; no REX.R/W needed -- dword operand, reg field
+  // is the /1 opcode extension, not a register), DEC, ModRM 0x4A =
+  // 01 001 010 (mod=disp8, /1, rm=[r10]), disp8 0x20. No register is
+  // clobbered, so stack geometry below is unchanged.
+  w.u8(0xF0);
   w.u8(0x41);
-  w.u8(0x83);
-  w.u8(0x6A);
+  w.u8(0xFF);
+  w.u8(0x4A);
   w.u8(0x20);
-  w.u8(0x01);
   // 3. mov rcx, [rsp+32]; push rcx (saved faulting RSP; frame now at +8)
   load8(32, 0x48, 0x8B, 0x4C);
   w.u8(0x51);
@@ -322,8 +342,12 @@ auto Arenas() noexcept -> GateArenas&
 // own frames occupy the space below rsp (see the file-header note).
 struct alignas(16) GateFrameStorage
 {
-  // 368-byte parked frame (see layout contract) + 16-byte slack.
-  alignas(16) std::array<std::uint64_t, 48> words{};  // NOLINT
+  // 16 bytes of LOW slack, then the 368-byte parked frame at +16
+  // (see ThreadFrame), then 16 bytes of HIGH slack: the restore tail's
+  // step-3 `push rcx` writes at entry_rsp-8 (one slot below the frame
+  // base) before the step-3 push is consumed by the stack switch, so the
+  // frame needs headroom BELOW its base as well as above its end.
+  alignas(16) std::array<std::uint64_t, 50> words{};  // NOLINT
 };
 
 auto ThreadFrame() noexcept -> GateFrameStorage&
@@ -331,6 +355,11 @@ auto ThreadFrame() noexcept -> GateFrameStorage&
   thread_local GateFrameStorage storage{};
   return storage;
 }
+
+// The gate-entry rsp / parked-frame base: 16 bytes into the TLS block
+// (above the low slack). All parked slots are relative to this base.
+auto ParkedFrameBase() noexcept -> std::uint64_t*
+{ return ThreadFrame().words.data() + 2; }
 
 // Builds the full gate image (poll | restore tail | failure stub) for a
 // page allocated at `base_address`, so every displacement is computable
@@ -408,7 +437,7 @@ auto PageTrapHandler(EXCEPTION_POINTERS* info) -> LONG
 
   // Park the faulting context in this thread's TLS frame storage; see
   // the layout contract at the top of this file.
-  auto* const frame = ThreadFrame().words.data();
+  auto* const frame = ParkedFrameBase();
   auto store = [frame](std::size_t index, std::uint64_t value) -> void
   { frame[index] = value; };
   store(0, context.Rax);

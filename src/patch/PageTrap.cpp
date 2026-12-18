@@ -600,10 +600,13 @@ auto ArmPageTraps(MemoryOperations& memory,
   }
   if (auto held = HoldPagesReadWrite(memory, spans); !held)
   {
-    for (const auto& span : spans)
-    {
-      (void)manager.RetirePage(span.page_address);
-    }
+    // A thread may already be parked in the gate (an early page faulted
+    // during the hold). Fail the gates so parked threads hit the
+    // deterministic failure stub -- never Resolved (we did not restore
+    // protection) and never leave them spinning on Armed forever.
+    // FailPageTraps retires the records; HoldPagesReadWrite has already
+    // rolled back (and, on its own failure, verified) whatever it held.
+    (void)FailPageTraps(spans);
     return std::unexpected(held.error());
   }
   return Ok();

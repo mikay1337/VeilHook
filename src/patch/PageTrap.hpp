@@ -16,14 +16,17 @@
 //     other exception is forwarded untouched (EXCEPTION_CONTINUE_SEARCH).
 //
 // The execution gate is a separately executable stub owned by the manager:
-// on trap, the handler parks the complete faulting context (general
-// registers, flags, XMM0-15) on the faulting thread's own stack, loads the
-// gate record address into R10, and resumes at the gate. The gate waits
-// lock-free until the transaction publishes (page executable again),
-// restores the context, and returns to the exact faulting instruction
-// (ADR-0013 §3.5 transparent recovery). If the transaction fails, the gate
-// transfers control to a deterministic failure stub instead of executing
-// stale or half-patched bytes (ADR-0013 §6: failure is never success).
+// on trap, the handler parks the faulting context (general registers,
+// flags, XMM0-15) in per-thread TLS frame storage, loads the gate record
+// address into R10, and resumes at the gate. The gate waits lock-free
+// until the transaction publishes (page executable again), restores the
+// context, and returns to the exact faulting instruction (ADR-0013 §3.5
+// transparent recovery). If the transaction fails, the gate transfers
+// control to a deterministic failure stub instead of executing stale or
+// half-patched bytes (ADR-0013 §6: failure is never success). Segment
+// registers and MXCSR are not part of the parked set: they are not
+// writable from user-mode CONTEXT on x64 and are unchanged by the gate
+// path.
 //
 // This strategy is GATED: the public capability (PageTrapPatching) stays
 // absent and patch_with_hotpatch()/patch_with_page_trap() remain refused

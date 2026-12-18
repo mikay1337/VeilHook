@@ -88,6 +88,14 @@ struct HookEntry
   void* callable_storage = nullptr;
   void (*destroy_callable_storage)(void*) noexcept = nullptr;
 
+  // Stage 6 owned bundle (capturing callable / HookContext). Stable heap
+  // allocation whose head is the HookControl block. The detour stub loads
+  // this pointer into r10; the thunk only reads it while the hook remains
+  // registered and enabled (RemoveHook refuses with ReclamationDeferred
+  // while a dispatch is in flight).
+  void* owned_bundle = nullptr;
+  void (*destroy_owned_bundle)(void*) noexcept = nullptr;
+
   [[nodiscard]] auto entry_address() const noexcept -> std::uintptr_t
   { return trampoline.has_value() ? trampoline->address() : 0; }
 };

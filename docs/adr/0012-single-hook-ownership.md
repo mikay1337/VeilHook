@@ -183,7 +183,7 @@ Reservation and publication are distinct concerns.
   rules; a partially modified target or indeterminate outcome must not be
   reported as ordinary success.
 
-### 5. `GetOriginal`, `HookContext`, `call_original()`, and `request_disable_self()`
+### 5. `GetOriginal`, `HookContext`, and `call_original()`
 
 - `GetOriginal<Fn>(id)` is a free function returning a non-owning typed view of
   the hook's trampoline entry. The caller supplies the signature/ABI contract,
@@ -200,9 +200,9 @@ Reservation and publication are distinct concerns.
   view is callable while the hook is prepared or disabled, and whether invalid
   IDs are reported through `Result`, remain open Stage 5 details.
 - `HookContext<Fn>` is a Stage 6 borrowed view passed as
-  `const HookContext<Fn>&` (PRD §6.4). It offers only `call_original()` and
-  `request_disable_self()`; there is no `call_next()`, chain position, or
-  handler ordering.
+  `const HookContext<Fn>&` (PRD §6.4). It offers only `call_original()`; there
+  is no `call_next()`, chain position, or handler ordering, and no
+  self-disable API (owner decision, 2026-12-18).
 - `HookContext::call_original(args...)` invokes the same trampoline entry, only
   when a valid original continuation exists (PRD §6.4). The relocated
   instructions plus mandatory continuation contract from ADR-0004 applies
@@ -213,10 +213,14 @@ Reservation and publication are distinct concerns.
   current contract; whether any retained context needs an explicit ownership
   contract is an open question, and this ADR adds no public declaration for
   one.
-- `request_disable_self()` is a non-blocking request and must not synchronously
-  wait for its own callback invocation to finish; it cannot deadlock against
-  the invoking callback. It requests that new dispatches stop according to the
-  lifecycle contract, and the current callback is allowed to finish.
+- There is no self-disable operation. A patch/disable transaction must never
+  run on a dispatching thread: the thread coordinator refuses a caller whose
+  return chain passes through the hooked target, which is always true inside
+  a callback (owner decision, 2026-12-18; both a flag+bypass self-disable
+  model and a defer+epilogue-finalization model were deleted after crashing
+  for this reason). Lifecycle operations happen on normal threads;
+  `RemoveHook` returns `ReclamationDeferred` while a callback is in flight and
+  the caller retries after calls drain.
 - Actual interception removal/restoration and resource reclamation follow the
   ADR-0005 transaction rules and the ADR-0008 reclamation rules. Trampoline and
   callback storage must remain alive until no in-flight execution can access
@@ -281,11 +285,11 @@ Reservation and publication are distinct concerns.
   how a caller identifies the failing `HookId` within the existing `Error`
   shape (which has no hook-ID field).
 - Whether any retained `HookContext` use case requires an explicit ownership
-  contract beyond the callback invocation, and whether lifecycle functions may
-  be called from inside a callback versus using `request_disable_self()`.
-- The dispatch/scheduling mechanism for `request_disable_self()` and the
-  deferred reclamation driver (ADR-0008's epoch/quiescence vs control-block
-  question) under Stage 6 stress tests. ADR-0008 remains authoritative.
+  contract beyond the callback invocation. Lifecycle functions may not be
+  called from inside a callback (owner decision, 2026-12-18; see §5).
+- The deferred reclamation driver (ADR-0008's epoch/quiescence vs
+  control-block question) under Stage 6 stress tests. ADR-0008 remains
+  authoritative.
 - How an indeterminate transaction outcome is surfaced and quarantined without
   a handle, how callers later resolve or retry cleanup, and how completion of
   deferred reclamation is observed before the `HookId` becomes reusable.

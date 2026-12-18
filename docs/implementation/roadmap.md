@@ -198,17 +198,18 @@ completion/retry API, and batch failing-`HookId` reporting in `Error`.
 
 ## Stage 6 — Capturing lambda, HookContext, and single-hook callback lifetime
 
-- [ ] Capturing lambda ownership
-- [ ] `HookContext<Fn>` with `call_original()` (no `call_next()`; no chains)
-- [ ] `request_disable_self()`
-- [ ] In-flight callback and trampoline lifetime across callback-bound and self-disable paths
+- [x] Capturing lambda ownership
+- [x] `HookContext<Fn>` with `call_original()` (no `call_next()`; no chains)
+- [x] In-flight callback and trampoline lifetime across callback-bound paths (no self-disable API: lifecycle transactions never run on a dispatching thread; `RemoveHook` defers via `ReclamationDeferred` while in flight, caller retries)
 
 **Acceptance criteria**
 
-- [ ] Duplicate same-address rejection holds under concurrent callback/lifecycle stress and never overwrites the existing patch.
-- [ ] Original-call and self-disable semantics are deterministic for the single hook.
-- [ ] In-flight callbacks retain valid callback and trampoline state.
-- [ ] Single-hook stress tests pass.
+- [x] Duplicate same-address rejection holds under concurrent callback/lifecycle stress and never overwrites the existing patch.
+- [x] Original-call semantics are deterministic for the single hook.
+- [x] In-flight callbacks retain valid callback and trampoline state.
+- [x] Single-hook stress tests pass.
+
+**Evidence:** [`docs/implementation/stage-reports/stage-6.md`](stage-reports/stage-6.md)
 
 ---
 

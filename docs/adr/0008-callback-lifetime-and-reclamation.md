@@ -69,8 +69,11 @@ they do not block this acceptance.
   documented recoverable subset.
 - Whether move-only callables are sufficient ergonomically for the single-hook
   use case.
-- Whether `RemoveHook` and `DisableHook` may be called from inside a callback,
-  or whether self-disable must use `request_disable_self()`.
+- Whether `RemoveHook` and `DisableHook` may be called from inside a callback.
+  Resolved in Stage 6 (owner decision, 2026-12-18): they may not — a patch
+  transaction must never run on a dispatching thread, so there is no
+  self-disable API; lifecycle runs on normal threads and `RemoveHook` returns
+  `ReclamationDeferred` while a callback is in flight.
 
 ## Consequences if accepted
 

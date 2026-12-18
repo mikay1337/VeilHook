@@ -12,12 +12,21 @@
 // destructor-based cleanup: callers must call `RemoveHook` for every hook
 // they build, including before unloading code that contains a hooked target.
 //
-// Stage 5 scope (documented subset): Safe mode only, coldpatch inline jump
+// Stage 5-6 scope (documented subset): Safe mode only, coldpatch inline jump
 // only, typed function sources and raw addresses with an explicit signature,
-// function pointers and non-capturing callables. Capturing lambdas and
-// `HookContext<Fn>` arrive in Stage 6; hotpatch in Stage 7; code/register/
+// function pointers, non-capturing callables, and (Stage 6) capturing
+// callables plus `HookContext<Fn>` callbacks with `call_original()`.
+// Hotpatch arrives in Stage 7; code/register/
 // breakpoint targets in later stages. Unsupported requests fail with
 // structured errors, never silent stubs (PRD §10.3, §11.2).
+//
+// Stage 6 dispatch: capturing / context callbacks are owned by the hook
+// (heap bundle: callable + control block + trampoline entry). The detour
+// stub loads the bundle pointer into r10 and jumps to a small generated
+// register-rotation shim, which calls the typed thunk as
+// `(bundle, original args...)`. A throwing callback is terminated
+// (std::terminate) inside the thunk: unwinding across the synthetic detour
+// frame is undefined (ADR-0008 policy).
 //
 // The builder is a header template over the source signature: the signature
 // is deduced from a function pointer/reference source, or supplied
@@ -27,8 +36,13 @@
 // time through the callable's own signature -- see the constraints below.
 //==============================================================================
 
+#include <atomic>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
+#include <memory>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -84,7 +98,9 @@ class OriginalView
   auto operator()(Args&&... args) const -> std::invoke_result_t<Fn, Args...>
     requires std::invocable<Fn, Args...>
   {
-    auto* function = reinterpret_cast<Fn>(entry_address_);  // NOLINT
+    using FunctionPointer = std::remove_pointer_t<Fn>*;
+    auto* function =
+        reinterpret_cast<FunctionPointer>(entry_address_);  // NOLINT
     return function(std::forward<Args>(args)...);
   }
 
@@ -133,8 +149,8 @@ class OriginalView
 //   quarantined entry      -> HookInvalid (state unknown; see ADR-0012)
 //
 // Lifecycle functions must not be called from inside a hook callback for the
-// same hook (transaction quiescence refuses the caller-in-range case);
-// Stage 6 `request_disable_self()` is the callback-safe operation.
+// same hook (transaction quiescence refuses the caller-in-range case); there
+// is no callback-safe self-disable operation in this stage.
 //------------------------------------------------------------------------------
 VEILHOOK_NODISCARD VEILHOOK_API auto EnableHook(HookId id) noexcept
     -> Result<void>;
@@ -165,6 +181,86 @@ template <typename Fn>
   if (!entry) { return std::unexpected(entry.error()); }
   return OriginalView<Fn>{*entry};
 }
+
+//------------------------------------------------------------------------------
+// Stage 6 dispatch control and HookContext
+//
+// A hook with a capturing callable or a context callback owns a heap bundle:
+// the callable, an atomic control block (in-flight count), and the
+// trampoline entry used by `call_original`. The detour stub loads the bundle
+// pointer into r10 and jumps to a generated shim; the shim rotates the
+// Windows x64 registers and calls the typed thunk as
+// `(bundle, original args...)`, optionally inserting a `HookContext<Fn>` as
+// the first post-bundle argument. The context is a borrowed dispatch view:
+// it must not be retained after the callback returns and does not extend
+// trampoline, callable or entry lifetime (ADR-0008).
+//
+// There is deliberately no callback-safe `request_disable_self()` and no
+// deferred removal in this stage: a patch/disable transaction must never
+// run on a dispatching thread (its return chain passes through the hooked
+// target, and its thread coordinator refuses such a caller). Lifecycle
+// operations are performed from normal threads; `RemoveHook` refuses with
+// `ReclamationDeferred` while a callback is in flight and the caller
+// retries after in-flight calls drain.
+//------------------------------------------------------------------------------
+namespace detail
+{
+
+struct HookControl
+{
+  // Plain atomics: the owning bundle is heap-allocated and never moved after
+  // the detour stub can reference it, so their addresses are stable. The
+  // count is incremented by the generated shim (lock inc [r10]) before the
+  // thunk runs and decremented exactly once by the thunk's dispatch guard.
+  std::atomic<std::uint32_t> inflight{0};
+  std::uintptr_t trampoline_entry = 0;
+  HookId hook_id = kInvalidHookId;
+};
+
+// Bundles must outlive direct detours: the entry keeps a weak reference until
+// final reclamation has destroyed the callable and coordinator bookkeeping.
+struct HookBundleBase
+{
+  HookControl control;
+  void (*finalize_bundle)(void*) noexcept = nullptr;
+};
+
+}  // namespace detail
+
+template <typename Fn>
+class HookContext
+{
+  static_assert(std::is_function_v<std::remove_pointer_t<Fn>>,
+                "HookContext<Fn> requires a function signature type, "
+                "e.g. int(int, int)");
+
+ public:
+  constexpr HookContext() noexcept = default;
+  constexpr explicit HookContext(detail::HookControl* control) noexcept
+      : control_(control)
+  {
+  }
+
+  [[nodiscard]] constexpr auto valid() const noexcept -> bool
+  { return control_ != nullptr && control_->trampoline_entry != 0; }
+
+  explicit constexpr operator bool() const noexcept { return valid(); }
+
+  // Invokes the relocated original instructions and continuation through the
+  // trampoline. Valid only inside the callback that received this context.
+  template <typename... Args>
+  auto call_original(Args&&... args) const -> std::invoke_result_t<Fn, Args...>
+    requires std::invocable<Fn, Args...>
+  {
+    using FunctionPointer = std::remove_pointer_t<Fn>*;
+    auto* function = reinterpret_cast<FunctionPointer>(  // NOLINT
+        control_->trampoline_entry);
+    return function(std::forward<Args>(args)...);
+  }
+
+ private:
+  detail::HookControl* control_ = nullptr;
+};
 
 //------------------------------------------------------------------------------
 // Builder configuration vocabulary
@@ -244,12 +340,25 @@ template <typename Callable>
 namespace detail
 {
 
+enum class HookDispatchKind : std::uint8_t
+{
+  // Direct detour: the callback is the target of the absolute stub jump and
+  // receives the original arguments unchanged (Stage 5).
+  Direct,
+  // Owned dispatch: the stub loads the bundle pointer into r10 and jumps to
+  // a generated register-rotation shim that calls the typed thunk as
+  // (bundle, original args...). Used for capturing callables and
+  // HookContext callbacks (Stage 6).
+  Owned,
+};
+
 struct HookBuildRequest
 {
   std::uintptr_t target_address = 0;
   SafetyMode safety = SafetyMode::Safe;
   PatchKind patch = PatchKind::Cold;
   RedirectKind redirect = RedirectKind::InlineJump;
+  HookDispatchKind dispatch_kind = HookDispatchKind::Direct;
   // Function-hook callback entry point (the procedure the detour targets)
   // and the callable's own storage, kept alive by the registry entry.
   std::uintptr_t callback_address = 0;
@@ -258,6 +367,22 @@ struct HookBuildRequest
   // (function pointers and stateless non-capturing lambdas).
   void* callable_storage = nullptr;
   void (*destroy_callable_storage)(void*) noexcept = nullptr;
+  // Owned-dispatch bundle (Stage 6). Null for Direct dispatch. The bundle
+  // owns the callable and control block; the registry entry keeps the deleter
+  // and finalizes destruction after reclamation is provably safe.
+  void* owned_bundle = nullptr;
+  void (*destroy_owned_bundle)(void*) noexcept = nullptr;
+  // Typed entry used by bypass paths and HookContext::call_original. The
+  // trampoline entry itself is registered-side truth, but the bundle needs a
+  // stable copy because the context is consumed inside the callback.
+  std::uintptr_t trampoline_entry = 0;
+  // Per-argument class mask for the generated shim (Stage 6 documented
+  // subset): one bit per source argument, 0 = integer/pointer register or
+  // stack slot, 1 = SSE/FP register or stack slot. Only the first
+  // HookControl::kMaxTrackedArguments bits are meaningful.
+  std::uint64_t argument_class_mask = 0;
+  std::uint8_t argument_count = 0;
+  bool inject_context_argument = false;
 };
 
 // Library-side build: validates, prepares resources (relocation, trampoline,
@@ -312,6 +437,256 @@ struct CallableMatchesSignature<Callable, Return(Args...)>
 template <typename Callable, typename Fn>
 inline constexpr bool kCallableMatchesSignature =
     CallableMatchesSignature<Callable, Fn>::value;
+
+// Sentinel used only to reject the null-pointer-with-no-args form in the
+// context-trait below without instantiating the callable on empty packs.
+struct NoContextMarker
+{
+};
+
+template <typename Fn, typename Callable, typename... Args>
+struct CallbackUsesHookContextImpl;
+
+template <typename Return, typename... Args, typename Callable>
+struct CallbackUsesHookContextImpl<Return(Args...), Callable, Args...>
+{
+  static constexpr bool value =
+      std::invocable<Callable&, Args..., const HookContext<Return(Args...)>&> &&
+      !std::invocable<Callable&, Args...>;
+};
+
+template <typename Fn, typename Callable>
+struct CallbackUsesHookContext;
+
+template <typename Return, typename... Args, typename Callable>
+struct CallbackUsesHookContext<Return(Args...), Callable>
+    : CallbackUsesHookContextImpl<Return(Args...), Callable, Args...>
+{
+};
+
+template <typename Fn, typename Callable>
+inline constexpr bool kCallbackUsesHookContext =
+    CallbackUsesHookContext<Fn, Callable>::value;
+
+template <typename Fn, typename Callable>
+struct CallableMatchesContextSignature;
+
+template <typename Return, typename... Args, typename Callable>
+struct CallableMatchesContextSignature<Return(Args...), Callable>
+{
+  using ContextType = HookContext<Return(Args...)>;
+
+  template <typename C>
+  static auto Check(int) -> std::bool_constant<std::convertible_to<
+      std::invoke_result_t<C&, Args..., const ContextType&>, Return>>;
+  template <typename C>
+  static auto Check(...) -> std::false_type;
+
+ private:
+  template <typename C>
+  static constexpr auto Matches() -> bool
+  {
+    return std::invocable<C&, Args..., const ContextType&> &&
+           decltype(Check<C>(0))::value;
+  }
+
+ public:
+  static constexpr bool value = Matches<Callable>();
+};
+
+template <typename Callable, typename Fn>
+inline constexpr bool kCallableMatchesContextSignature =
+    CallableMatchesContextSignature<Fn, Callable>::value;
+
+template <typename T>
+inline constexpr bool kIsSupportedStage6Argument =
+    std::is_arithmetic_v<T> || std::is_enum_v<T> || std::is_pointer_v<T>;
+
+template <typename Return, typename... Args>
+struct SignatureSupported;
+
+template <typename Return, typename... Args>
+struct SignatureSupported<Return(Args...)>
+{
+  static constexpr bool value =
+      (kIsSupportedStage6Argument<std::remove_cvref_t<Args>> && ...) &&
+      (std::is_void_v<Return> ||
+       kIsSupportedStage6Argument<std::remove_cvref_t<Return>>);
+};
+
+template <typename Fn>
+inline constexpr bool kSignatureSupportedStage6 = SignatureSupported<Fn>::value;
+
+template <typename Fn>
+struct ArgumentClassMask;
+
+template <typename Return, typename... Args>
+struct ArgumentClassMask<Return(Args...)>
+{
+ private:
+  template <std::size_t... Index>
+  [[nodiscard]] static constexpr auto Compute(
+      std::index_sequence<Index...> /*indices*/) noexcept -> std::uint64_t
+  {
+    std::uint64_t mask = 0;
+    ((mask |= (std::is_floating_point_v<std::remove_cvref_t<Args>>
+                   ? (std::uint64_t{1} << Index)
+                   : std::uint64_t{0})),
+     ...);
+    return mask;
+  }
+
+ public:
+  static constexpr std::uint64_t value =
+      Compute(std::index_sequence_for<Args...>{});
+};
+
+template <typename Fn>
+inline constexpr std::uint64_t kArgumentClassMask =
+    ArgumentClassMask<Fn>::value;
+
+template <typename Fn>
+struct SignatureArity;
+
+template <typename Return, typename... Args>
+struct SignatureArity<Return(Args...)>
+{
+ private:
+  static constexpr std::size_t Count = sizeof...(Args);
+
+ public:
+  static constexpr std::uint8_t value = static_cast<std::uint8_t>(Count);
+};
+
+template <typename Fn>
+inline constexpr std::uint8_t kSignatureArity = SignatureArity<Fn>::value;
+
+template <typename Fn>
+struct SignatureArgs;
+
+template <typename Return, typename... Args>
+struct SignatureArgs<Return(Args...)>
+{
+  using type = std::tuple<Args...>;
+};
+
+template <typename Fn>
+using ArgsForTuple = SignatureArgs<Fn>::type;
+
+// A capturing callable (or a context callback that still needs a thunk) is
+// owned by the hook. The control block stays at the head of the allocation
+// so the generated shim and the registry finalization path can find it
+// without knowing the callable type; the callable body follows and is
+// destroyed only on final reclamation after the last in-flight dispatch has
+// exited.
+struct OwnedHookBundleBase
+{
+  HookControl control;
+  void (*finalize)(void*) noexcept = nullptr;
+};
+
+template <typename Callable, typename Fn>
+struct OwnedHookBundle : OwnedHookBundleBase
+{
+  Callable callable;
+
+  OwnedHookBundle() = default;
+  template <typename StoredCallable>
+    requires std::constructible_from<Callable, StoredCallable&&>
+  explicit OwnedHookBundle(StoredCallable&& stored)
+      : callable(std::forward<StoredCallable>(stored))
+  {
+  }
+
+  template <typename... StoredArgs>
+  [[nodiscard]] static auto Invoke(void* bundle_pointer, StoredArgs&&... args)
+      -> decltype(auto)
+  {
+    auto* bundle = static_cast<OwnedHookBundle*>(bundle_pointer);
+    if constexpr (kCallbackUsesHookContext<Fn, Callable>)
+    {
+      HookContext<Fn> context{&bundle->control};
+      return std::invoke(bundle->callable, std::forward<StoredArgs>(args)...,
+                         context);
+    }
+    else
+    {
+      return std::invoke(bundle->callable, std::forward<StoredArgs>(args)...);
+    }
+  }
+};
+
+template <typename Callable, typename Fn>
+inline constexpr bool kCallbackUsesHookContextFor =
+    kCallbackUsesHookContext<Fn, Callable>;
+
+// Owned-dispatch thunk signature shims. The generated detour shim calls the
+// thunk as `(bundle, args...)`; for context callbacks HookContext is built
+// inside Invoke from the bundle control block. A throwing callback is
+// terminated inside the typed thunk: unwinding across the synthetic detour
+// frame is undefined (ADR-0008 policy).
+template <typename Callable, typename Fn>
+struct OwnedThunk;
+
+template <typename Callable, typename Return, typename... Args>
+struct OwnedThunk<Callable, Return(Args...)>
+{
+  using Bundle = OwnedHookBundle<Callable, Return(Args...)>;
+  using Fn = Return(Args...);
+
+  [[nodiscard]] static auto Invoke(void* bundle_pointer, Args... args) -> Return
+  {
+    struct DispatchGuard
+    {
+      Bundle* bundle;
+      DispatchGuard() = delete;
+      DispatchGuard(const DispatchGuard&) = delete;
+      auto operator=(const DispatchGuard&) = delete;
+      DispatchGuard(DispatchGuard&&) = delete;
+      auto operator=(DispatchGuard&&) noexcept -> DispatchGuard& = delete;
+      explicit DispatchGuard(Bundle* b) noexcept : bundle(b) {}
+      ~DispatchGuard()
+      {
+        // The generated shim already incremented inflight (lock inc) before
+        // entering the thunk; this is the single decrement for the dispatch.
+        // No registry transaction runs here: lifecycle operations happen on
+        // normal threads, never on a dispatching thread.
+        bundle->control.inflight.fetch_sub(1, std::memory_order_acq_rel);
+      }
+    };
+    auto* bundle = static_cast<Bundle*>(bundle_pointer);
+    const DispatchGuard guard{bundle};
+    try
+    {
+      if constexpr (kCallbackUsesHookContext<Fn, Callable>)
+      {
+        HookContext<Fn> context{&bundle->control};
+        if constexpr (std::is_void_v<Return>)
+        {
+          std::invoke(bundle->callable, args..., context);
+          return;
+        }
+        else
+        {
+          return std::invoke(bundle->callable, args..., context);
+        }
+      }
+      else if constexpr (std::is_void_v<Return>)
+      {
+        std::invoke(bundle->callable, args...);
+        return;
+      }
+      else
+      {
+        return std::invoke(bundle->callable, args...);
+      }
+    }
+    catch (...)
+    {
+      std::terminate();
+    }
+  }
+};
 
 // Forward declaration: HookBuilder::source() returns this stage.
 template <typename Fn>
@@ -464,17 +839,61 @@ class TypedHookBuilder
     return std::move(*this);
   }
 
-  // Function-pointer and non-capturing callable targets (Stage 5).
+  // Stage 5 direct targets and Stage 6 owned targets (capturing callables
+  // and HookContext callbacks). Signature compatibility is compile-time for
+  // typed sources (PRD §6.3).
   template <typename Callable>
   [[nodiscard]] auto target(
       FunctionHookTarget<Callable> hook_target) && -> TypedHookBuilder
   {
+    using StoredCallable = std::decay_t<Callable>;
+    constexpr bool is_context = kCallbackUsesHookContext<Fn, StoredCallable>;
+    constexpr bool is_direct =
+        std::is_function_v<std::remove_pointer_t<StoredCallable>> ||
+        std::is_pointer_v<StoredCallable> ||
+        (std::is_empty_v<StoredCallable> && !is_context &&
+         kCallableMatchesSignature<StoredCallable, Fn>);
+    [[maybe_unused]] constexpr bool is_owned = !is_direct;
+
     static_assert(
-        kCallableMatchesSignature<Callable, Fn>,
+        (is_context && kCallableMatchesContextSignature<StoredCallable, Fn>) ||
+            (!is_context && kCallableMatchesSignature<StoredCallable, Fn>),
         "function hook target is incompatible with the source signature; "
         "the callable must be invocable with the source arguments and "
         "convertible to the source return type (PRD §6.3)");
-    callback_ = HookCallbackEntry<Callable>(hook_target);
+    static_assert(
+        kSignatureSupportedStage6<Fn> || is_direct,
+        "Stage 6 owned dispatch supports only arithmetic, enum and pointer "
+        "arguments/returns; aggregate or hidden-return signatures are "
+        "rejected");
+    static_assert(kSignatureArity<Fn> <= 12,
+                  "Stage 6 owned dispatch supports at most 12 hook arguments");
+
+    if constexpr (is_direct)
+    {
+      callback_ = HookCallbackEntry<Callable>(hook_target);
+      dispatch_kind_ = HookDispatchKind::Direct;
+      inject_context_ = false;
+    }
+    else
+    {
+      auto bundle = std::make_unique<OwnedHookBundle<StoredCallable, Fn>>(
+          std::forward<Callable>(hook_target.CallableRef()));
+      bundle->control.hook_id = static_cast<HookId>(address_);
+      bundle->finalize = [](void* pointer) noexcept -> void
+      { delete static_cast<OwnedHookBundle<StoredCallable, Fn>*>(pointer); };
+      owned_bundle_ = bundle.release();
+      destroy_owned_bundle_ = [](void* pointer) noexcept -> void
+      { delete static_cast<OwnedHookBundle<StoredCallable, Fn>*>(pointer); };
+      // The thunk is the typed entry the generated register-rotation shim
+      // calls. Its address is encoded into the detour when the registry
+      // builds the owned stub; the control trampoline entry is patched by
+      // the registry after trampoline creation.
+      callback_ = reinterpret_cast<std::uintptr_t>(  // NOLINT
+          &OwnedThunk<StoredCallable, Fn>::Invoke);
+      dispatch_kind_ = HookDispatchKind::Owned;
+      inject_context_ = is_context;
+    }
     has_target_ = true;
     return std::move(*this);
   }
@@ -496,6 +915,12 @@ class TypedHookBuilder
     request.redirect = builder_.redirect_;
     request.callback_address = callback_;
     request.callable_storage = callable_storage_;
+    request.dispatch_kind = dispatch_kind_;
+    request.owned_bundle = owned_bundle_;
+    request.destroy_owned_bundle = destroy_owned_bundle_;
+    request.argument_class_mask = kArgumentClassMask<Fn>;
+    request.argument_count = kSignatureArity<Fn>;
+    request.inject_context_argument = inject_context_;
     request.destroy_callable_storage = destroy_callable_storage_;
     // Ownership of the callable storage moves to the registry on success;
     // on failure the builder retains it and destroys it below.
@@ -504,12 +929,18 @@ class TypedHookBuilder
     {
       if (destroy_callable_storage_ != nullptr)
       {
+        if (destroy_owned_bundle_ != nullptr)
+        {
+          destroy_owned_bundle_(owned_bundle_);
+        }
         destroy_callable_storage_(callable_storage_);
       }
       return built;
     }
     callable_storage_ = nullptr;
     destroy_callable_storage_ = nullptr;
+    owned_bundle_ = nullptr;
+    destroy_owned_bundle_ = nullptr;
     return built;
   }
 
@@ -541,7 +972,11 @@ class TypedHookBuilder
   std::uintptr_t address_ = 0;
   std::uintptr_t callback_ = 0;
   void* callable_storage_ = nullptr;
+  HookDispatchKind dispatch_kind_ = HookDispatchKind::Direct;
   void (*destroy_callable_storage_)(void*) noexcept = nullptr;
+  void* owned_bundle_ = nullptr;
+  void (*destroy_owned_bundle_)(void*) noexcept = nullptr;
+  bool inject_context_ = false;
   bool has_target_ = false;
 
   friend class ::VeilHook::HookBuilder;

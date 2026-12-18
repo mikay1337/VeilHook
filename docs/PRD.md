@@ -12,7 +12,8 @@ Revision note (owner scope decision, 2026-12-18): same-address multihook and
 foreign-hook interoperability (adapters, chaining, named-library detection)
 were removed from product scope. VeilHook supports a single active hook per
 target address per runtime instance. `HookContext` retains only
-`call_original()` and `request_disable_self()`. There is no `call_next()`.
+`call_original()`; there is no `call_next()` and no self-disable API (a patch
+transaction must never run on a dispatching thread).
 
 Revision note (owner API decision, 2026-12-18): Stage 5 uses a MinHook-style
 raw-address `HookId` (`std::uintptr_t`) and free lifecycle functions rather than
@@ -297,9 +298,7 @@ auto result = HookBuilder{}
     .jump_with_inline()
     .target(CreateFunctionHook(
         [](int x, int y, const HookContext<Fn>& context) -> int {
-            const int value = context.call_original(x, y) + 1337;
-            context.request_disable_self();
-            return value;
+            return context.call_original(x, y) + 1337;
         }
     ))
     .build();
@@ -308,10 +307,16 @@ auto result = HookBuilder{}
 Required semantics:
 
 - `call_original(args...)`: invoke the original function through the trampoline, only when a valid original continuation exists.
-- `request_disable_self()`: request that this hook stop receiving new dispatches without synchronously waiting for its own active callback to finish.
 - The library must document recursion behavior, exceptions, re-entrancy, thread safety, and whether callbacks may call other hooked functions.
 
-The API must not use a blocking `disable()` call from inside a callback if it can wait for the current callback to exit and deadlock. `request_disable_self()` is the preferred callback-safe operation.
+Lifecycle operations (`DisableHook`/`RemoveHook`) never run on a dispatching
+thread. A patch transaction requires quiescing other threads and the
+coordinator refuses a caller whose return chain passes through the hooked
+target (which is always the case inside a callback), so self-disable from
+inside a callback is not supported: callers disable or remove from a normal
+thread, and `RemoveHook` returns `ReclamationDeferred` while a callback is in
+flight, to be retried after calls drain (owner decision, 2026-12-18; ADR-0008,
+ADR-0012 §5).
 
 There is no callback chain and no `call_next()`. One active VeilHook hook per target address is supported; a second hook on the same address in the same runtime instance is rejected with `HookAlreadyExists`.
 
@@ -589,7 +594,7 @@ Required cases:
 - Multiple threads calling the same hooked function.
 - Re-entrant calls into the same hooked function.
 - A callback calling `call_original()`.
-- One callback requesting self-disable.
+- One callback that wants to stop receiving dispatches (the caller disables from a normal thread after the callback returns).
 - A hook being disabled or removed while other threads are calling it.
 
 There is no callback chain, no `call_next()`, no ordering/priority model, and
@@ -986,22 +991,21 @@ The sequence below is mandatory as a default. The owner may approve reordering a
 **Scope**
 - Capturing lambda ownership.
 - `HookContext<Fn>` with `call_original()` (no `call_next()`; no chains).
-- `request_disable_self()`.
-- In-flight callback and trampoline lifetime across callback-bound and self-disable paths.
+- In-flight callback and trampoline lifetime across the callback-bound paths. There is no self-disable API: lifecycle transactions never run on a dispatching thread (owner decision, 2026-12-18).
 
 **Tests**
 - Captured state lifetime after builder scope ends.
 - Move-only callable support decision and tests (or explicitly document unsupported callables).
 - Single-hook `call_original()` bypass.
-- Enable/disable during concurrent calls.
-- Self-disable during callback.
+- Enable/disable during concurrent calls (from a normal thread).
+- `RemoveHook` during a callback returns `ReclamationDeferred`; retried after calls drain, removal completes.
 - Recursive calls.
 - Duplicate same-address rejection during concurrent callback/lifecycle stress.
 - High-contention stress test with randomized enable/disable/call operations.
 
 **Acceptance criteria**
 - Duplicate same-address rejection holds under concurrent callback/lifecycle stress and never overwrites the existing patch.
-- Original-call and self-disable semantics are deterministic for the single hook.
+- Original-call semantics are deterministic for the single hook.
 - In-flight callbacks retain valid callback and trampoline state.
 - All single-hook stress tests pass under available race/sanitizer tooling.
 
@@ -1181,7 +1185,7 @@ At minimum:
 
 1. Many threads repeatedly call one hooked function while hooks are enabled/disabled.
 2. Several threads repeatedly call a function while hooks are added/removed from other threads.
-3. Callback self-disable while other threads enter the same hook.
+3. Callback active while another thread disables/removes the hook (removal deferred until calls drain).
 4. Recursive function calls through the hook.
 6. Repeated build/enable/disable/remove cycles.
 7. Resource exhaustion during trampoline allocation.

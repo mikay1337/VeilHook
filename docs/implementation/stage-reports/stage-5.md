@@ -170,10 +170,11 @@ above) passed all nine jobs; see §7 for the final conclusion.
   reclamation is likewise not yet defined; `ReclamationDeferred` retains the
   entry and the id stays non-reusable until a later retry API.
 - Deferred by design: capturing lambdas and `HookContext<Fn>` /
-  `request_disable_self()` (Stage 6), hotpatch (Stage 7), code/register/
+  `call_original()` (Stage 6), hotpatch (Stage 7), code/register/
   breakpoint targets (later stages). In-callback lifecycle calls for the same
-  hook are refused by the coordinator's caller-in-range check; the Stage 6
-  non-blocking self-disable path is the intended remedy.
+  hook are refused by the coordinator's caller-in-range check; Stage 6 keeps
+  lifecycle on normal threads with no self-disable API (owner decision,
+  2026-12-18).
 - The Stage 4 documented limitations (thread creation during the window,
   loader-lock hazards, non-atomic commit, callback/loader-lock hazards) are
   carried forward unchanged; see `docs/architecture/patch-transaction.md` §3.

@@ -28,12 +28,14 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -90,54 +92,9 @@ auto SaturatingAddSigned(std::uint64_t base, std::int64_t delta) noexcept
 // Cleanup on every error path is RAII: Allocation/ProtectionGuard destructors
 // record release failures on the backend (MemoryOperations). An allocation
 // failure here cannot leak silently -- the backend records it.
-auto BuildDetourStub(MemoryOperations& memory, std::uint64_t target_address,
-                     std::uintptr_t callback_address)
-    -> Result<std::pair<Allocation, std::uintptr_t>>
+auto WriteStubBytes(MemoryOperations& memory, Allocation& allocation,
+                    std::span<const std::byte> stub) -> Result<void>
 {
-  constexpr std::array<std::byte, 12> kStubTemplate{
-      std::byte{0x48}, std::byte{0xB8}, std::byte{0},    std::byte{0},
-      std::byte{0},    std::byte{0},    std::byte{0},    std::byte{0},
-      std::byte{0},    std::byte{0},    std::byte{0xFF}, std::byte{0xE0}};
-
-  if (callback_address == 0)
-  {
-    return Fail(ErrorCode::RelocationFailed,
-                "detour callback address is required");
-  }
-
-  const auto patch_base = target_address + kColdPatchJumpSize;
-  const auto low =
-      std::max(SaturatingAddSigned(patch_base, kX64MinRel32Displacement),
-               std::uint64_t{0x10000});
-  auto high = SaturatingAddSigned(patch_base, kX64MaxRel32Displacement);
-  high = std::min(high, std::numeric_limits<std::uint64_t>::max() - 1);
-  if (low > high)
-  {
-    return Fail(ErrorCode::MemoryNearAllocationFailed,
-                "no detour stub address satisfies rel32 reachability");
-  }
-
-  NearAllocationRequest request{};
-  request.anchor = static_cast<std::uintptr_t>(target_address);
-  request.lowest_address = static_cast<std::uintptr_t>(low);
-  request.highest_address_exclusive = static_cast<std::uintptr_t>(high + 1);
-  request.size = kStubTemplate.size();
-  request.alignment = kStubAlignment;
-
-  auto allocated = memory.AllocateNear(request);
-  if (!allocated) { return std::unexpected(allocated.error()); }
-  auto allocation = std::move(*allocated);
-  const auto stub_address = static_cast<std::uint64_t>(allocation.address());
-  if (stub_address == 0 || !FitsRel32(patch_base, stub_address) ||
-      allocation.size() < kStubTemplate.size())
-  {
-    return Fail(ErrorCode::MemoryNearAllocationFailed,
-                "detour stub is outside the rel32 reachable range");
-  }
-
-  std::array<std::byte, 12> stub = kStubTemplate;
-  std::memcpy(stub.data() + 2, &callback_address, sizeof(callback_address));
-
   auto changed =
       memory.ChangeProtection(allocation.address(), stub.size(),
                               PageProtection::Read | PageProtection::Write);
@@ -155,13 +112,314 @@ auto BuildDetourStub(MemoryOperations& memory, std::uint64_t target_address,
   {
     return std::unexpected(flushed.error());
   }
+  return Ok();
+}
+
+auto AllocateStub(MemoryOperations& memory, std::uint64_t target_address,
+                  std::size_t stub_size)
+    -> Result<std::pair<Allocation, std::uintptr_t>>
+{
+  const auto patch_base = target_address + kColdPatchJumpSize;
+  const auto low =
+      std::max(SaturatingAddSigned(patch_base, kX64MinRel32Displacement),
+               std::uint64_t{0x10000});
+  auto high = SaturatingAddSigned(patch_base, kX64MaxRel32Displacement);
+  high = std::min(high, std::numeric_limits<std::uint64_t>::max() - 1);
+  if (low > high)
+  {
+    return Fail(ErrorCode::MemoryNearAllocationFailed,
+                "no detour stub address satisfies rel32 reachability");
+  }
+
+  NearAllocationRequest request{};
+  request.anchor = static_cast<std::uintptr_t>(target_address);
+  request.lowest_address = static_cast<std::uintptr_t>(low);
+  request.highest_address_exclusive = static_cast<std::uintptr_t>(high + 1);
+  request.size = stub_size;
+  request.alignment = kStubAlignment;
+
+  auto allocated = memory.AllocateNear(request);
+  if (!allocated) { return std::unexpected(allocated.error()); }
+  auto allocation = std::move(*allocated);
+  const auto stub_address = static_cast<std::uint64_t>(allocation.address());
+  if (stub_address == 0 || !FitsRel32(patch_base, stub_address) ||
+      allocation.size() < stub_size)
+  {
+    return Fail(ErrorCode::MemoryNearAllocationFailed,
+                "detour stub is outside the rel32 reachable range");
+  }
   const auto entry_address = allocation.address();
   return std::pair<Allocation, std::uintptr_t>{std::move(allocation),
                                                entry_address};
 }
 
+// Builds the detached detour stub: an absolute jump to the callback.
+auto BuildDetourStub(MemoryOperations& memory, std::uint64_t target_address,
+                     std::uintptr_t callback_address)
+    -> Result<std::pair<Allocation, std::uintptr_t>>
+{
+  constexpr std::array<std::byte, 12> kStubTemplate{
+      std::byte{0x48}, std::byte{0xB8}, std::byte{0},    std::byte{0},
+      std::byte{0},    std::byte{0},    std::byte{0},    std::byte{0},
+      std::byte{0},    std::byte{0},    std::byte{0xFF}, std::byte{0xE0}};
+
+  if (callback_address == 0)
+  {
+    return Fail(ErrorCode::RelocationFailed,
+                "detour callback address is required");
+  }
+  auto allocated = AllocateStub(memory, target_address, kStubTemplate.size());
+  if (!allocated) { return std::unexpected(allocated.error()); }
+  auto allocation = std::move(allocated->first);
+  auto stub = kStubTemplate;
+  std::memcpy(stub.data() + 2, &callback_address, sizeof(callback_address));
+  if (auto written = WriteStubBytes(memory, allocation, stub); !written)
+  {
+    return std::unexpected(written.error());
+  }
+  return std::pair<Allocation, std::uintptr_t>{std::move(allocation),
+                                               allocated->second};
+}
+
 // Retargets the Stage 4 plan's replacement jump (built against the
 // trampoline) at the detour stub, which then jumps to the callback.
+struct StubWriter
+{
+  std::vector<std::byte>& bytes;
+  auto u8(std::uint8_t value) -> void { bytes.push_back(std::byte{value}); }
+  auto u32(std::uint32_t value) -> void
+  {
+    for (int i = 0; i < 4; ++i)
+    {
+      bytes.push_back(
+          std::byte{static_cast<std::uint8_t>((value >> (i * 8)) & 0xffU)});
+    }
+  }
+  auto u64(std::uint64_t value) -> void
+  {
+    for (int i = 0; i < 8; ++i)
+    {
+      bytes.push_back(
+          std::byte{static_cast<std::uint8_t>((value >> (i * 8)) & 0xffU)});
+    }
+  }
+  auto imm64(std::uint64_t value) -> void { u64(value); }
+  auto rel32(std::uint64_t from_end, std::uint64_t target) -> void
+  { u32(static_cast<std::uint32_t>(target - from_end)); }
+  [[nodiscard]] auto size() const noexcept -> std::size_t
+  { return bytes.size(); }
+};
+
+auto EmitMovRegImm64(StubWriter& w, std::uint8_t reg64, std::uint64_t value)
+    -> void
+{
+  // 49/4C rex already includes W; opcode B8+rd.
+  w.u8(static_cast<std::uint8_t>(0x48 | ((reg64 >= 8) ? 1 : 0)));
+  w.u8(static_cast<std::uint8_t>(0xB8 | (reg64 & 7U)));
+  w.imm64(value);
+}
+
+auto EmitMovRegReg(StubWriter& w, std::uint8_t dst, std::uint8_t src) -> void
+{
+  // mov dst, src : 4x 89 /r (mod=3, reg=src, rm=dst). REX.R (0x04) extends
+  // the reg field (src); REX.B (0x01) extends the r/m field (dst).
+  const auto rex = static_cast<std::uint8_t>(0x48 | ((src >= 8) ? 0x04U : 0U) |
+                                             ((dst >= 8) ? 0x01U : 0U));
+  w.u8(rex);
+  w.u8(0x89);
+  w.u8(static_cast<std::uint8_t>(0xC0 | ((src & 7U) << 3U) | (dst & 7U)));
+}
+
+auto EmitMovXmmReg(StubWriter& w, std::uint8_t dst, std::uint8_t src) -> void
+{
+  // movups dst, src : REX 0F 28 /r with mod=3. Unlike GP 89 /r, 0F 28 stores
+  // the DESTINATION in the reg field and the SOURCE in r/m: reg=dst,
+  // rm=src. REX.R (0x04) extends reg (dst); REX.B (0x01) extends rm (src).
+  // Base REX is 0x40 (no W); 0x44 would force REX.R on every move.
+  const auto rex = static_cast<std::uint8_t>(0x40 | ((dst >= 8) ? 0x04U : 0U) |
+                                             ((src >= 8) ? 0x01U : 0U));
+  w.u8(rex);
+  w.u8(0x0F);
+  w.u8(0x28);
+  w.u8(static_cast<std::uint8_t>(0xC0 | ((dst & 7U) << 3U) | (src & 7U)));
+}
+
+// (call rax is emitted inline in BuildOwnedDetourStub.)
+
+auto EmitMovRegToStack(StubWriter& w, std::uint8_t reg, std::uint64_t disp)
+    -> void
+{
+  // mov [rsp+disp], reg : 4x 89 /r with mod=01 disp8, or mod=10 disp32.
+  w.u8(static_cast<std::uint8_t>(0x48 | ((reg >= 8) ? 0x04U : 0U)));
+  w.u8(0x89);
+  if (disp < 128)
+  {
+    w.u8(static_cast<std::uint8_t>(0x44 | ((reg & 7U) << 3U)));
+    w.u8(0x24);
+    w.u8(static_cast<std::uint8_t>(disp));
+  }
+  else
+  {
+    w.u8(static_cast<std::uint8_t>(0x84 | ((reg & 7U) << 3U)));
+    w.u8(0x24);
+    w.u32(static_cast<std::uint32_t>(disp));
+  }
+}
+
+auto EmitMovStackToReg(StubWriter& w, std::uint8_t reg, std::uint64_t disp)
+    -> void
+{
+  // mov reg, [rsp+disp] : 4x 8B /r with SIB 24.
+  w.u8(static_cast<std::uint8_t>(0x48 | ((reg >= 8) ? 0x04U : 0U)));
+  w.u8(0x8B);
+  if (disp < 128)
+  {
+    w.u8(static_cast<std::uint8_t>(0x44 | ((reg & 7U) << 3U)));
+    w.u8(0x24);
+    w.u8(static_cast<std::uint8_t>(disp));
+  }
+  else
+  {
+    w.u8(static_cast<std::uint8_t>(0x84 | ((reg & 7U) << 3U)));
+    w.u8(0x24);
+    w.u32(static_cast<std::uint32_t>(disp));
+  }
+}
+
+auto BuildOwnedDetourStub(MemoryOperations& memory,
+                          std::uint64_t target_address,
+                          const HookBuildRequest& request,
+                          std::uintptr_t trampoline_entry)
+    -> Result<std::pair<Allocation, std::uintptr_t>>
+{
+  if (request.owned_bundle == nullptr || request.callback_address == 0 ||
+      trampoline_entry == 0)
+  {
+    return Fail(ErrorCode::RelocationFailed,
+                "owned detour requires bundle, thunk and trampoline");
+  }
+
+  constexpr std::uint8_t kRc = 1;
+  constexpr std::uint8_t kRdx = 2;
+  constexpr std::uint8_t kR8 = 8;
+  constexpr std::uint8_t kR9 = 9;
+  constexpr std::uint8_t kR10 = 10;
+  constexpr std::uint8_t kR11 = 11;
+  constexpr std::uint8_t kRax = 0;
+
+  const std::array<std::uint8_t, 4> gp_regs = {kRc, kRdx, kR8, kR9};
+  const int argc = request.argument_count;
+
+  // Windows x64 mapping. At stub entry rsp points at the caller return
+  // address; original a4.. sit at [rsp+40], [rsp+48], ... (past caller's
+  // 32-byte shadow space). Thunk call: (bundle, a0, a1, ...): bundle takes
+  // rcx, original a0/a1/a2 land in rdx/r8/r9, a3+ go on the thunk stack.
+  //
+  // Frame (single sub, no push -- a push would corrupt the return address
+  // the epilogue `ret` pops). The shim frame must hold a 32-byte shadow
+  // space for the thunk call plus one 8-byte slot per thunk stack argument
+  // (original a3..). Sizing F = 40 + 8*max(0, argc-3), rounded up to 16,
+  // keeps every slot strictly below the caller return-address cell at
+  // entry_rsp (writing there would make the epilogue `ret` jump into the
+  // argument value). Entry rsp == 8 (mod 16); any multiple-of-16 sub keeps
+  // `call rax` ABI-aligned into the thunk. Shim-frame offsets from shim
+  // rsp S (post-sub; entry_rsp = S+F; callee_rsp = S-8):
+  //   thunk stack slot for a_k (k>=3): [callee_rsp+40+(k-3)*8] = [S+32+(k-3)*8]
+  //   original a_k (k>=4): [entry_rsp+40+(k-4)*8] = [S+F+40+(k-4)*8]
+  const int stack_slots = std::max(0, argc - 3);
+  const auto frame_size = static_cast<std::uint64_t>(
+      static_cast<std::uint64_t>((40 + (stack_slots * 8)) + 15) / 16U * 16U);
+  const auto thunk_stack_disp = [](int k) -> std::uint64_t
+  { return 32ULL + static_cast<std::uint64_t>((k - 3) * 8); };
+  const auto original_stack_disp = [frame_size](int k) -> std::uint64_t
+  { return frame_size + 40ULL + static_cast<std::uint64_t>((k - 4) * 8); };
+
+  std::vector<std::byte> code;
+  code.reserve(512);
+  StubWriter w{code};
+
+  // Bundle -> r10; original a0 -> r11 (survives the whole rotation).
+  EmitMovRegImm64(w, kR10,
+                  reinterpret_cast<std::uint64_t>(request.owned_bundle));
+  EmitMovRegReg(w, kR11, kRc);
+
+  // Frame: single sub (see mapping note above). No push: the epilogue
+  // `ret` must pop the ORIGINAL caller return address.
+  w.u8(0x48);
+  w.u8(0x83);
+  w.u8(0xEC);
+  w.u8(static_cast<std::uint8_t>(frame_size));
+  (void)trampoline_entry;
+
+  w.u8(0xF0);
+  w.u8(0x41);
+  w.u8(0xFF);
+  w.u8(0x02);  // lock inc dword [r10]
+
+  // Spill original a3 (now thunk stack slot 0) before rotation clobbers r9.
+  if (argc >= 4)
+  {
+    EmitMovRegReg(w, kRax, kR9);
+    EmitMovRegToStack(w, kRax, thunk_stack_disp(3));
+  }
+
+  // GP rotation (descending shift, sources stay intact): thunk GP slot i
+  // (1-based: bundle=0) receives original a_{i-1}, which still sits in
+  // gp_regs[i-1]. Runs i = min(argc,3) .. 1 so a1 lands in r8, a2 in r9;
+  // a3 was spilled to the stack above. rcx is overwritten with the bundle
+  // only after the loop (sources read original rcx first).
+  for (int i = std::min(argc, 3); i >= 1; --i)
+  {
+    EmitMovRegReg(w, gp_regs[i], gp_regs[i - 1]);
+  }
+  // NOLINTNEXTLINE(readability-suspicious-call-argument)
+  EmitMovRegReg(w, kRc /*dst: rcx*/, kR10 /*src: bundle ptr*/);
+
+  // Stack arguments a4.., descending so sources stay intact.
+  for (int k = argc - 1; k >= 4; --k)
+  {
+    EmitMovStackToReg(w, kR11, original_stack_disp(k));
+    EmitMovRegToStack(w, kR11, thunk_stack_disp(k));
+  }
+
+  // XMM rotation for FP arguments among the first four, descending.
+  // Thunk xmm slot i (i>=1) receives original a_{i-1}: shift while the
+  // FP class of a_{i-1} (mask bit i-1) is set. Lower slots first read as
+  // sources before being overwritten, in descending order.
+  for (int i = std::min(argc, 4); i >= 1; --i)
+  {
+    if (((request.argument_class_mask >> static_cast<unsigned>(i - 1)) & 1U) ==
+        0U)
+    {
+      continue;
+    }
+    EmitMovXmmReg(w, static_cast<std::uint8_t>(i),
+                  static_cast<std::uint8_t>(i - 1));
+  }
+
+  // Call thunk(bundle, args...); guard decrements inflight; restore; ret.
+  EmitMovRegImm64(w, kRax, request.callback_address);
+  w.u8(0xFF);
+  w.u8(0xD0);
+  // inflight-- happens exactly once, in the thunk's DispatchGuard
+  // destructor (Hook.hpp). No lock dec here: that would double-decrement.
+  w.u8(0x48);
+  w.u8(0x83);
+  w.u8(0xC4);
+  w.u8(static_cast<std::uint8_t>(frame_size));
+  w.u8(0xC3);
+
+  auto allocated = AllocateStub(memory, target_address, code.size());
+  if (!allocated) { return std::unexpected(allocated.error()); }
+  auto allocation = std::move(allocated->first);
+  if (auto written = WriteStubBytes(memory, allocation, code); !written)
+  {
+    return std::unexpected(written.error());
+  }
+  return std::pair<Allocation, std::uintptr_t>{std::move(allocation),
+                                               allocated->second};
+}
+
 auto RetargetPlanToStub(PatchPlan& plan, std::uintptr_t stub_address)
     -> Result<void>
 {
@@ -355,8 +613,11 @@ struct HookRegistry::Impl
                           .minimum_displaced_size = kColdPatchJumpSize});
     if (!trampoline) { return std::unexpected(trampoline.error()); }
 
-    auto stub = BuildDetourStub(memory, request.target_address,
-                                request.callback_address);
+    auto stub = request.dispatch_kind == HookDispatchKind::Owned
+                    ? BuildOwnedDetourStub(memory, request.target_address,
+                                           request, trampoline->address())
+                    : BuildDetourStub(memory, request.target_address,
+                                      request.callback_address);
     if (!stub) { return std::unexpected(stub.error()); }
 
     auto plan = BuildColdPatchPlan(decoder_ref, memory, request.target_address,
@@ -377,6 +638,15 @@ struct HookRegistry::Impl
     entry.plan = std::move(*plan);
     entry.callable_storage = request.callable_storage;
     entry.destroy_callable_storage = request.destroy_callable_storage;
+    if (request.owned_bundle != nullptr)
+    {
+      auto* bundle = static_cast<OwnedHookBundleBase*>(request.owned_bundle);
+      bundle->control.trampoline_entry =
+          entry.trampoline.has_value() ? entry.trampoline->address() : 0;
+      bundle->control.hook_id = id;
+    }
+    entry.owned_bundle = request.owned_bundle;
+    entry.destroy_owned_bundle = request.destroy_owned_bundle;
 
     // Insert sorted by id so batch order is deterministic (the range
     // projection is HookEntry::id, since entries are keyed by it).
@@ -421,8 +691,11 @@ struct HookRegistry::Impl
     // Verified rollback: release the reservation; the caller must rebuild.
     void* const storage = entry->callable_storage;
     auto* const deleter = entry->destroy_callable_storage;
+    void* const bundle = entry->owned_bundle;
+    auto* const bundle_deleter = entry->destroy_owned_bundle;
     Erase(id);
     if (deleter != nullptr) { deleter(storage); }
+    if (bundle_deleter != nullptr) { bundle_deleter(bundle); }
     return std::unexpected(result->error);
   }
 
@@ -467,6 +740,22 @@ struct HookRegistry::Impl
       }
     }
 
+    // Stage 6: an owned hook with dispatches still in flight cannot
+    // reclaim its bundle or trampoline under the caller. Report deferred;
+    // the caller retries RemoveHook after in-flight calls drain. (No
+    // epilogue-driven removal: a patch transaction must never run on a
+    // dispatching thread -- its return chain passes through the target.)
+    if (entry->owned_bundle != nullptr)
+    {
+      auto* bundle = static_cast<OwnedHookBundleBase*>(entry->owned_bundle);
+      if (bundle->control.inflight.load(std::memory_order_acquire) != 0)
+      {
+        return Fail(ErrorCode::ReclamationDeferred,
+                    "callback still in flight; retry RemoveHook after "
+                    "in-flight calls drain");
+      }
+    }
+
     // Unpatched (or never patched). Reclamation safety (ADR-0008): coordinate
     // the trampoline range so no thread can still be inside it. A refusal
     // (a suspended thread's IP lies in the range) defers reclamation; the
@@ -495,8 +784,11 @@ struct HookRegistry::Impl
 
     void* const storage = entry->callable_storage;
     auto* const deleter = entry->destroy_callable_storage;
+    void* const bundle = entry->owned_bundle;
+    auto* const bundle_deleter = entry->destroy_owned_bundle;
     Erase(id);
     if (deleter != nullptr) { deleter(storage); }
+    if (bundle_deleter != nullptr) { bundle_deleter(bundle); }
     return Ok();
   }
 

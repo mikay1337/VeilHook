@@ -21,6 +21,7 @@ set(VEILHOOK_TEST_SOURCES
     test_decoder_unsupported.cpp
     test_error.cpp
     test_hook.cpp
+    test_hook_stage6.cpp
     test_memory.cpp
     test_memory_fake.cpp
     test_patch_transaction.cpp

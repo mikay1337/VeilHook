@@ -366,6 +366,13 @@ enum class HookDispatchKind : std::uint8_t
   // trampoline entry. Resume is trampoline-entry, never the continuation:
   // the mutated registers must be live when the displaced block executes.
   RegisterContext,
+  // Software breakpoint (Stage 10, ADR-0010; separate registry, not a hook
+  // patch strategy): the site holds one 0xCC byte; the VEH handler invokes
+  // the register-hook thunk directly and redirects the faulting thread to
+  // the trampoline, which executes the relocated original instruction(s)
+  // and transfers to the continuation. Dispatch params are recorded on
+  // BreakpointBuildRequest; the callback bundle type is the Stage 9 one.
+  SoftwareBreakpoint,
 };
 
 struct HookBuildRequest
@@ -416,6 +423,31 @@ struct HookBuildRequest
   void* register_bundle = nullptr;
   void (*destroy_register_bundle)(void*) noexcept = nullptr;
 };
+
+//------------------------------------------------------------------------------
+// Breakpoint build request (Stage 10, ADR-0010)
+//
+// Neutral request forwarded by BreakpointBuilder to the breakpoint registry.
+// The register bundle and thunk are the Stage 9 types (`RegisterHookBundle`
+// / `RegisterHookThunk`) reused unchanged: the VEH handler builds an
+// X64SavedContext from the faulting CONTEXT, invokes the thunk, writes the
+// (possibly mutated) context back, and redirects RIP to the trampoline.
+//------------------------------------------------------------------------------
+struct BreakpointBuildRequest
+{
+  std::uintptr_t site_address = 0;
+  SafetyMode safety = SafetyMode::Safe;
+  // Stage 9 bundle (control block + callable) and its deleter.
+  void* register_bundle = nullptr;
+  void (*destroy_register_bundle)(void*) noexcept = nullptr;
+  std::uintptr_t callback_address = 0;
+};
+
+// Library-side breakpoint build: validates, prepares the trampoline and
+// reserves the BreakpointId without modifying the site; the 0xCC byte is
+// written only by EnableBreakpoint.
+VEILHOOK_NODISCARD VEILHOOK_API auto BuildBreakpoint(
+    BreakpointBuildRequest request) noexcept -> Result<std::uintptr_t>;
 
 // Library-side build: validates, prepares resources (relocation, trampoline,
 // detached stub, patch plan), atomically reserves the HookId, and returns it

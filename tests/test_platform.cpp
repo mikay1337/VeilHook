@@ -99,16 +99,17 @@ TEST_CASE(
   // (execution gate unproven, §7.4) and the deprecated InlineHotPatch alias
   // is permanently 0. Stage 8 (ADR-0015) adds GeneratedCode. Stage 9
   // (ADR-0016) adds RegisterContext (entry-boundary saved-context hooks;
-  // MidHook stays ABSENT — no mid-site API is offered). The remaining
-  // interception bits are likewise absent.
+  // MidHook stays ABSENT — no mid-site API is offered). Stage 10 (ADR-0010)
+  // adds SoftwareBreakpoint (software traps via VEH). HardwareBreakpoint
+  // stays ABSENT (Stage 11).
   constexpr auto kMemoryCapabilities =
       Capability::QueryMemory | Capability::ChangeProtection |
       Capability::ExecutableAllocation | Capability::NearAllocation |
       Capability::FlushInstructionCache;
 
-  constexpr auto kUnimplementedCapabilities =
-      Capability::MidHook | Capability::SoftwareBreakpoint |
-      Capability::HardwareBreakpoint | Capability::PageTrapPatching;
+  constexpr auto kUnimplementedCapabilities = Capability::MidHook |
+                                              Capability::HardwareBreakpoint |
+                                              Capability::PageTrapPatching;
 
   CHECK((platform::Capabilities() & kUnimplementedCapabilities) ==
         Capability::None);
@@ -134,6 +135,7 @@ TEST_CASE(
     CHECK(HasCapability(Capability::GeneratedCode));
     CHECK(HasCapability(Capability::RegisterContext));
     CHECK_FALSE(HasCapability(Capability::MidHook));
+    CHECK(HasCapability(Capability::SoftwareBreakpoint));
   }
   else
   {
@@ -149,7 +151,8 @@ TEST_CASE(
     CHECK_FALSE(HasCapability(Capability::GeneratedCode));
     CHECK_FALSE(HasCapability(Capability::RegisterContext));
   }
-  CHECK_FALSE(HasCapability(Capability::SoftwareBreakpoint));
+  CHECK(HasCapability(Capability::SoftwareBreakpoint) ==
+        kSupportedConfiguration);
 }
 
 TEST_CASE("Capability bitmask supports combination",

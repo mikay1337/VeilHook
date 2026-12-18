@@ -179,7 +179,6 @@ TEST_CASE("Stage 9: RegisterContext capability is advertised (MidHook is not)",
   }
   CHECK(HasCapability(Capability::RegisterContext));
   CHECK_FALSE(HasCapability(Capability::MidHook));
-  CHECK_FALSE(HasCapability(Capability::SoftwareBreakpoint));
 }
 
 auto RequireRegisterContextCapability() -> bool

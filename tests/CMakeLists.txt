@@ -31,6 +31,7 @@ set(VEILHOOK_TEST_SOURCES
     test_register_hook.cpp
     test_relocation.cpp
     test_relocation_fuzz.cpp
+    test_software_breakpoint.cpp
     test_thread_coordination.cpp
     test_trampoline.cpp
     test_version.cpp

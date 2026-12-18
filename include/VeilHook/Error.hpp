@@ -107,6 +107,14 @@ enum class ErrorCode : std::uint16_t
   BreakpointSlotExhausted = 900,
   BreakpointScopeUnsupported = 901,
   BreakpointHandlerConflict = 902,
+  // Stage 10 software breakpoints (ADR-0010).
+  BreakpointInvalid = 903,
+  BreakpointNotFound = 904,
+  BreakpointAlreadyExists = 905,
+  BreakpointAlreadyEnabled = 906,
+  BreakpointNotEnabled = 907,
+  BreakpointUnsupportedInstruction = 908,
+  BreakpointStateIndeterminate = 909,
 
   // 1000s: internal invariants
   InternalInvariantViolated = 1000,

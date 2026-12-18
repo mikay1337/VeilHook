@@ -307,15 +307,31 @@ Deferred: clobber/flags tracking beyond callee-saved writes, public
 
 ## Stage 10 — Software breakpoint
 
-- [ ] Windows x64 software breakpoint trigger
-- [ ] Exception/VEH integration policy
-- [ ] Original instruction handling and resume
-- [ ] Safe registration/removal
+Status: `[~]` implementation complete; owner sign-off pending. ADR-0010 is
+**Accepted** (owner selections: separate `BreakpointBuilder` +
+`BreakpointId` API, trampoline execute-and-return, process VEH + single
+`0xCC` trap). Implemented on `v2`: `include/VeilHook/Breakpoint.hpp`,
+`src/breakpoint/BreakpointRegistry.{hpp,cpp}`,
+`src/platform/windows/Win32SoftwareBreakpoint.cpp`,
+`src/platform/UnsupportedSoftwareBreakpoint.cpp`, 903–909 error codes,
+`Capability::SoftwareBreakpoint` advertised; `HardwareBreakpoint` and
+`MidHook` remain absent. Verified: all five presets build and pass `ctest`
+(21–22 suites), Stage 10 suite 11 cases / 267 assertions, `clang-format`
+clean, `clang-tidy` (CI invocation) clean.
+Deferred: hardware breakpoints (Stage 11), debugger arbitration beyond VEH
+chain order, unload/teardown lifecycle.
+
+- [x] Windows x64 software breakpoint trigger
+- [x] Exception/VEH integration policy
+- [x] Original instruction handling and resume
+- [x] Safe registration/removal
 
 **Acceptance criteria**
 
-- [ ] Unrelated exceptions are not swallowed.
-- [ ] Removal does not free state referenced in flight.
+- [x] Unrelated exceptions are not swallowed.
+- [x] Removal does not free state referenced in flight.
+
+**Evidence:** [`docs/implementation/stage-reports/stage-10.md`](stage-reports/stage-10.md)
 
 ---
 

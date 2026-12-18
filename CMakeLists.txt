@@ -104,6 +104,7 @@ endif()
 # Library target
 #==============================================================================
 set(VEILHOOK_SOURCES
+    src/breakpoint/BreakpointRegistry.cpp
     src/codegen/AsmJitCodeBuilder.cpp
     src/error.cpp
     src/hook/HookRegistry.cpp
@@ -133,12 +134,17 @@ if (VEILHOOK_SUPPORTED_CONFIGURATION)
         src/instruction/relocation/X64Relocation.cpp
         src/platform/windows/Win32Memory.cpp
         src/platform/windows/Win32PageTrap.cpp
+        src/platform/windows/Win32SoftwareBreakpoint.cpp
         src/platform/windows/Win32ThreadCoordinator.cpp
         src/platform/windows/x64/ZydisDecoder.cpp)
+else ()
+    list(APPEND VEILHOOK_SOURCES
+        src/platform/UnsupportedSoftwareBreakpoint.cpp)
 endif()
 
 set(VEILHOOK_PUBLIC_HEADERS
     include/VeilHook/VeilHook.hpp
+    include/VeilHook/Breakpoint.hpp
     include/VeilHook/CodeBuilder.hpp
     include/VeilHook/Error.hpp
     include/VeilHook/Export.hpp

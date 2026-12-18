@@ -1,11 +1,11 @@
 # Stage 8 — CreateCodeHook and mutable x64 CodeBuilder over real AsmJit
 
-- Status: **implementation complete and verified locally; owner sign-off
-  pending** — ADR-0015 records the adopted design (ADR-0014's facade
-  design is superseded)
+- Status: **implementation complete, verified locally and on hosted CI;
+  owner sign-off pending** — ADR-0015 records the adopted design
+  (ADR-0014's facade design is superseded)
 - Date: 2026-12-18
-- Branch: `v2` @ `ddbba1a` (Stage 7 sign-off); Stage 8 is uncommitted on
-  this branch. Hosted CI has not run for Stage 8 yet.
+- Branch: `v2` @ `8b5cb09` (committed `7cf1ede`, `209a5d7`, `8b5cb09`);
+  hosted CI run `50330413847` passed (see §7).
 - Scope: PRD §6.5 generated-code target and §12 Stage 8 only. No Unsafe
   mode changes beyond the documented code-hook opt-in, no register/
   breakpoint targets, no chains/`call_next()`. Stage 6/7 guarantees
@@ -224,9 +224,10 @@ All commands run locally (under `vcvarsall.bat x64` where needed):
 
 ## 6. Unresolved items
 
-- **Hosted CI has not run for Stage 8.** All evidence above is local.
-  Stage 8 is uncommitted on branch `v2` @ `ddbba1a`; push and hosted rerun
-  are pending. No green hosted claim is made.
+- **Hosted CI passed** (run `50330413847`, §7). The first two Stage 8 runs
+  exposed local-only gaps fixed afterward: format/tidy findings and an
+  MSVC 14.44-only `reinterpret_cast<std::uintptr_t>(uintptr)` rejection in
+  the test file (`source<Fn>` takes the raw address directly).
 - **Owner sign-off pending.** ADR-0015 is written to the Accepted form
   used by prior stages, but sign-off is the owner's.
 - **Validation depth is structural.** Register-clobber tracking beyond
@@ -252,9 +253,10 @@ All commands run locally (under `vcvarsall.bat x64` where needed):
 
 ## 7. Hosted CI final conclusion
 
-Not run yet. Stage 8 is uncommitted and unpushed; hosted CI (five build
-presets, clang-format, clang-tidy, gate, gate-x86) must run after push
-before any green hosted claim. The most recent hosted evidence remains
-Stage 7 run `50289579817` on `d934077` (all five presets, clang-format,
-and both negative gates passed; clang-tidy failed on a readability finding
-fixed locally in `1b47179`, rerun pending — see the Stage 7 report §7).
+**Passed.** Run `50330413847` on `8b5cb09` (branch `v2`): all five presets
+(`msvc-x64-debug`, `msvc-x64-release`, `msvc-x64-shared`,
+`clang-cl-x64-debug`, `msvc-x64-asan`), clang-format, clang-tidy, `gate`,
+and `gate-x86` — 9/9 jobs green. Two earlier Stage 8 runs failed on
+findings local tooling had missed (`50323829949`: format violations +
+MSVC 14.44 test compile errors; `50328386277`: the same test compile
+error), fixed in `209a5d7` and `8b5cb09`.

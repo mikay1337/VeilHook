@@ -249,20 +249,21 @@ report §6). Coldpatch remains an independent path.
 
 ## Stage 8 — CodeHook and CodeBuilder x64
 
-Status: `[~]` implementation complete and verified locally; hosted CI and
+Status: `[~]` implementation complete, verified locally and on hosted CI;
 owner sign-off pending. ADR-0015 records the adopted design (`CodeBuilder`
 inherits `asmjit::x86::Assembler`; AsmJit public + installed; inline
 `emit_relocated_code()`; CFG Structural Safe validation — terminal flow,
 stack state, Safe-mode callee-saved discipline; register-clobber beyond
 callee-saved and flags tracking deferred). ADR-0014 (facade) is superseded.
-Implemented (uncommitted on `v2` @ `ddbba1a`):
+Implemented on `v2` (`7cf1ede`, `209a5d7`, `8b5cb09`):
 `include/VeilHook/CodeBuilder.hpp` (inherited Assembler, four helpers,
 `CreateCodeHook`), `src/codegen/AsmJitCodeBuilder.cpp` + `CodeBuilderPass.hpp`
 (two-pass emission), inline relocation mode in the Stage 3 planner,
 `ValidateCodeHookBuffer` (CFG stream validator), registry `GeneratedCode`
 dispatch, `Capability::GeneratedCode` advertised.
-Verified locally: all five presets build and pass `ctest` (19–20 suites),
-Stage 8 suite 11 cases / 343 assertions. Hosted CI has not run for Stage 8.
+Verified: all five presets build and pass `ctest` (19–20 suites) locally
+and on hosted CI run `50330413847` (9/9 jobs incl. clang-format,
+clang-tidy, gate, gate-x86), Stage 8 suite 11 cases / 343 assertions.
 Deferred: clobber/flags tracking beyond callee-saved writes, public
 `PageTrapPatching` exposure (ADR-0013 §8 gaps).
 

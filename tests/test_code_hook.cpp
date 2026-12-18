@@ -379,19 +379,17 @@ TEST_CASE("Stage 8: Safe ret body replaces the function and preserves state",
   auto source = MakeSource(*fixture.memory, code);
   CHECK(CallAsInt(source.address) == 42);
 
-  auto built =
-      HookBuilder{}
-          .source<decltype(&CallAsInt)>(
-              reinterpret_cast<std::uintptr_t>(source.address))  // NOLINT
-          .patch_with_cold()
-          .jump_with_inline()
-          .target(CreateCodeHook(
-              [](CodeBuilder& cb) -> void
-              {
-                (void)cb.mov(x86::eax, 7);
-                cb.ret();
-              }))
-          .build();
+  auto built = HookBuilder{}
+                   .source<decltype(&CallAsInt)>(source.address)  // NOLINT
+                   .patch_with_cold()
+                   .jump_with_inline()
+                   .target(CreateCodeHook(
+                       [](CodeBuilder& cb) -> void
+                       {
+                         (void)cb.mov(x86::eax, 7);
+                         cb.ret();
+                       }))
+                   .build();
   REQUIRE(built.has_value());
   const HookId id = *built;
   REQUIRE(EnableHook(id).has_value());
@@ -424,20 +422,18 @@ TEST_CASE("Stage 8: jmp_to_original and call_original reach the continuation",
 
   SECTION("call_original then ret (executes the trampoline)")
   {
-    auto built =
-        HookBuilder{}
-            .source<decltype(&CallAsInt)>(
-                reinterpret_cast<std::uintptr_t>(source.address))  // NOLINT
-            .patch_with_cold()
-            .jump_with_inline()
-            .target(CreateCodeHook(
-                [](CodeBuilder& cb) -> void
-                {
-                  (void)cb.mov(x86::eax, 40);
-                  (void)cb.emit_call_original();
-                  cb.ret();
-                }))
-            .build();
+    auto built = HookBuilder{}
+                     .source<decltype(&CallAsInt)>(source.address)  // NOLINT
+                     .patch_with_cold()
+                     .jump_with_inline()
+                     .target(CreateCodeHook(
+                         [](CodeBuilder& cb) -> void
+                         {
+                           (void)cb.mov(x86::eax, 40);
+                           (void)cb.emit_call_original();
+                           cb.ret();
+                         }))
+                     .build();
     REQUIRE(built.has_value());
     REQUIRE(EnableHook(*built).has_value());
     // trampoline: mov eax,40 ; add eax,2 ; ret -> returns 42.
@@ -448,19 +444,17 @@ TEST_CASE("Stage 8: jmp_to_original and call_original reach the continuation",
   }
   SECTION("jmp_to_original tails to the continuation")
   {
-    auto built =
-        HookBuilder{}
-            .source<decltype(&CallAsInt)>(
-                reinterpret_cast<std::uintptr_t>(source.address))  // NOLINT
-            .patch_with_cold()
-            .jump_with_inline()
-            .target(CreateCodeHook(
-                [](CodeBuilder& cb) -> void
-                {
-                  (void)cb.mov(x86::eax, 40);
-                  (void)cb.emit_jmp_to_original();
-                }))
-            .build();
+    auto built = HookBuilder{}
+                     .source<decltype(&CallAsInt)>(source.address)  // NOLINT
+                     .patch_with_cold()
+                     .jump_with_inline()
+                     .target(CreateCodeHook(
+                         [](CodeBuilder& cb) -> void
+                         {
+                           (void)cb.mov(x86::eax, 40);
+                           (void)cb.emit_jmp_to_original();
+                         }))
+                     .build();
     REQUIRE(built.has_value());
     REQUIRE(EnableHook(*built).has_value());
     CHECK(CallAsInt(source.address) == 42);
@@ -493,8 +487,7 @@ TEST_CASE("Stage 8: emit_relocated_code inlines the displaced prologue",
 
   auto built =
       HookBuilder{}
-          .source<decltype(&CallAsInt)>(
-              reinterpret_cast<std::uintptr_t>(source.address))  // NOLINT
+          .source<decltype(&CallAsInt)>(source.address)  // NOLINT
           .patch_with_cold()
           .jump_with_inline()
           .target(CreateCodeHook(
@@ -516,19 +509,17 @@ TEST_CASE("Stage 8: emit_relocated_code inlines the displaced prologue",
   // The same body without the relocated prologue is a different stream
   // (stack state at the continuation would differ) -- sanity: plain ret
   // body still works on this source.
-  auto plain =
-      HookBuilder{}
-          .source<decltype(&CallAsInt)>(
-              reinterpret_cast<std::uintptr_t>(source.address))  // NOLINT
-          .patch_with_cold()
-          .jump_with_inline()
-          .target(CreateCodeHook(
-              [](CodeBuilder& cb) -> void
-              {
-                (void)cb.mov(x86::eax, 9);
-                cb.ret();
-              }))
-          .build();
+  auto plain = HookBuilder{}
+                   .source<decltype(&CallAsInt)>(source.address)  // NOLINT
+                   .patch_with_cold()
+                   .jump_with_inline()
+                   .target(CreateCodeHook(
+                       [](CodeBuilder& cb) -> void
+                       {
+                         (void)cb.mov(x86::eax, 9);
+                         cb.ret();
+                       }))
+                   .build();
   REQUIRE(plain.has_value());
   REQUIRE(EnableHook(*plain).has_value());
   CHECK(CallAsInt(source.address) == 9);
@@ -546,8 +537,7 @@ TEST_CASE("Stage 8: invalid terminal flow and stack balance fail the build",
     auto source = MakeSource(*fixture.memory, code);
     auto built =
         (unsafe ? HookBuilder{}.unsafe() : HookBuilder{})
-            .source<decltype(&CallAsInt)>(
-                reinterpret_cast<std::uintptr_t>(source.address))  // NOLINT
+            .source<decltype(&CallAsInt)>(source.address)  // NOLINT
             .patch_with_cold()
             .jump_with_inline()
             .target(CreateCodeHook(std::forward<decltype(callback)>(callback)))
@@ -720,19 +710,17 @@ TEST_CASE("Stage 8: allocation failure commits no patch",
   failing->fail_allocate_near = true;
   fixture.InstallMemory(std::move(failing));
 
-  auto built =
-      HookBuilder{}
-          .source<decltype(&CallAsInt)>(
-              reinterpret_cast<std::uintptr_t>(source.address))  // NOLINT
-          .patch_with_cold()
-          .jump_with_inline()
-          .target(CreateCodeHook(
-              [](CodeBuilder& cb) -> void
-              {
-                (void)cb.mov(x86::eax, 7);
-                cb.ret();
-              }))
-          .build();
+  auto built = HookBuilder{}
+                   .source<decltype(&CallAsInt)>(source.address)  // NOLINT
+                   .patch_with_cold()
+                   .jump_with_inline()
+                   .target(CreateCodeHook(
+                       [](CodeBuilder& cb) -> void
+                       {
+                         (void)cb.mov(x86::eax, 7);
+                         cb.ret();
+                       }))
+                   .build();
   REQUIRE_FALSE(built.has_value());
   CHECK(built.error().Code() == ErrorCode::MemoryNearAllocationFailed);
   CHECK(failing_ptr->allocate_near_calls > 0);
@@ -756,19 +744,17 @@ TEST_CASE("Stage 8: instruction-cache flush failure commits no patch",
   failing->fail_flush_cache = true;
   fixture.InstallMemory(std::move(failing));
 
-  auto built =
-      HookBuilder{}
-          .source<decltype(&CallAsInt)>(
-              reinterpret_cast<std::uintptr_t>(source.address))  // NOLINT
-          .patch_with_cold()
-          .jump_with_inline()
-          .target(CreateCodeHook(
-              [](CodeBuilder& cb) -> void
-              {
-                (void)cb.mov(x86::eax, 7);
-                cb.ret();
-              }))
-          .build();
+  auto built = HookBuilder{}
+                   .source<decltype(&CallAsInt)>(source.address)  // NOLINT
+                   .patch_with_cold()
+                   .jump_with_inline()
+                   .target(CreateCodeHook(
+                       [](CodeBuilder& cb) -> void
+                       {
+                         (void)cb.mov(x86::eax, 7);
+                         cb.ret();
+                       }))
+                   .build();
   // The detour bytes could not be made executable-visible, so the build
   // fails before any patch transaction runs.
   REQUIRE_FALSE(built.has_value());
@@ -790,22 +776,20 @@ TEST_CASE("Stage 8: generated body preserves callee-saved registers and stack",
   auto code = CodeReturns42();
   auto source = MakeSource(*fixture.memory, code);
 
-  auto built =
-      HookBuilder{}
-          .source<decltype(&CallAsInt)>(
-              reinterpret_cast<std::uintptr_t>(source.address))  // NOLINT
-          .patch_with_cold()
-          .jump_with_inline()
-          .target(CreateCodeHook(
-              [](CodeBuilder& cb) -> void
-              {
-                (void)cb.push(x86::rbx);
-                (void)cb.mov(x86::rbx, 99);
-                (void)cb.pop(x86::rbx);
-                (void)cb.mov(x86::eax, 7);
-                cb.ret();
-              }))
-          .build();
+  auto built = HookBuilder{}
+                   .source<decltype(&CallAsInt)>(source.address)  // NOLINT
+                   .patch_with_cold()
+                   .jump_with_inline()
+                   .target(CreateCodeHook(
+                       [](CodeBuilder& cb) -> void
+                       {
+                         (void)cb.push(x86::rbx);
+                         (void)cb.mov(x86::rbx, 99);
+                         (void)cb.pop(x86::rbx);
+                         (void)cb.mov(x86::eax, 7);
+                         cb.ret();
+                       }))
+                   .build();
   REQUIRE(built.has_value());
   REQUIRE(EnableHook(*built).has_value());
 
@@ -904,16 +888,14 @@ TEST_CASE(
   // `embed` is not itself an ABI hazard. (The documented Safe restriction is
   // on instructions whose effects cannot be analyzed; see validator tests.)
   {
-    auto built =
-        HookBuilder{}
-            .source<decltype(&CallAsInt)>(
-                reinterpret_cast<std::uintptr_t>(source.address))  // NOLINT
-            .patch_with_cold()
-            .jump_with_inline()
-            .target(
-                CreateCodeHook([&body](CodeBuilder& cb) -> void
-                               { (void)cb.embed(body.data(), body.size()); }))
-            .build();
+    auto built = HookBuilder{}
+                     .source<decltype(&CallAsInt)>(source.address)  // NOLINT
+                     .patch_with_cold()
+                     .jump_with_inline()
+                     .target(CreateCodeHook(
+                         [&body](CodeBuilder& cb) -> void
+                         { (void)cb.embed(body.data(), body.size()); }))
+                     .build();
     if (built)
     {
       REQUIRE(EnableHook(*built).has_value());
@@ -931,17 +913,15 @@ TEST_CASE(
   }
   // Unsafe: validated (terminal + balance) and executed.
   {
-    auto built =
-        HookBuilder{}
-            .unsafe()
-            .source<decltype(&CallAsInt)>(
-                reinterpret_cast<std::uintptr_t>(source.address))  // NOLINT
-            .patch_with_cold()
-            .jump_with_inline()
-            .target(
-                CreateCodeHook([&body](CodeBuilder& cb) -> void
-                               { (void)cb.embed(body.data(), body.size()); }))
-            .build();
+    auto built = HookBuilder{}
+                     .unsafe()
+                     .source<decltype(&CallAsInt)>(source.address)  // NOLINT
+                     .patch_with_cold()
+                     .jump_with_inline()
+                     .target(CreateCodeHook(
+                         [&body](CodeBuilder& cb) -> void
+                         { (void)cb.embed(body.data(), body.size()); }))
+                     .build();
     REQUIRE(built.has_value());
     REQUIRE(EnableHook(*built).has_value());
     CHECK(CallAsInt(source.address) == 99);
@@ -957,8 +937,7 @@ TEST_CASE(
     auto built =
         HookBuilder{}
             .unsafe()
-            .source<decltype(&CallAsInt)>(
-                reinterpret_cast<std::uintptr_t>(source.address))  // NOLINT
+            .source<decltype(&CallAsInt)>(source.address)  // NOLINT
             .patch_with_cold()
             .jump_with_inline()
             .target(CreateCodeHook(
@@ -975,8 +954,7 @@ TEST_CASE(
         std::byte{0x0F}, std::byte{0xA2}, std::byte{0xC3}};
     auto safe_built =
         HookBuilder{}
-            .source<decltype(&CallAsInt)>(
-                reinterpret_cast<std::uintptr_t>(source.address))  // NOLINT
+            .source<decltype(&CallAsInt)>(source.address)  // NOLINT
             .patch_with_cold()
             .jump_with_inline()
             .target(CreateCodeHook(
@@ -989,8 +967,7 @@ TEST_CASE(
     auto unsafe_built =
         HookBuilder{}
             .unsafe()
-            .source<decltype(&CallAsInt)>(
-                reinterpret_cast<std::uintptr_t>(source.address))  // NOLINT
+            .source<decltype(&CallAsInt)>(source.address)  // NOLINT
             .patch_with_cold()
             .jump_with_inline()
             .target(CreateCodeHook(
@@ -1013,19 +990,17 @@ TEST_CASE("Stage 8: generated code is gated to the implemented strategies",
   const Fixture fixture;
   auto code = CodeReturns42();
   auto source = MakeSource(*fixture.memory, code);
-  auto built =
-      HookBuilder{}
-          .source<decltype(&CallAsInt)>(
-              reinterpret_cast<std::uintptr_t>(source.address))  // NOLINT
-          .patch_with_page_trap()
-          .jump_with_inline()
-          .target(CreateCodeHook(
-              [](CodeBuilder& cb) -> void
-              {
-                (void)cb.mov(x86::eax, 7);
-                cb.ret();
-              }))
-          .build();
+  auto built = HookBuilder{}
+                   .source<decltype(&CallAsInt)>(source.address)  // NOLINT
+                   .patch_with_page_trap()
+                   .jump_with_inline()
+                   .target(CreateCodeHook(
+                       [](CodeBuilder& cb) -> void
+                       {
+                         (void)cb.mov(x86::eax, 7);
+                         cb.ret();
+                       }))
+                   .build();
   REQUIRE_FALSE(built.has_value());
   CHECK(built.error().Code() == ErrorCode::PatchLayoutNotHotpatchable);
   CHECK(CallAsInt(source.address) == 42);

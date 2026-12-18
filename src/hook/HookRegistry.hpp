@@ -106,6 +106,14 @@ struct HookEntry
   void* code_callback_storage = nullptr;
   void (*destroy_code_callback_storage)(void*) noexcept = nullptr;
 
+  // Stage 9 register hook (ADR-0016). When set, `detour_allocation` holds the
+  // generated save/call/restore detour; `register_bundle` is the control
+  // block + callable. Removed only after inflight drains and the detour range
+  // is coordinated, exactly like an owned hook.
+  bool is_register_hook = false;
+  void* register_bundle = nullptr;
+  void (*destroy_register_bundle)(void*) noexcept = nullptr;
+
   [[nodiscard]] auto entry_address() const noexcept -> std::uintptr_t
   { return trampoline.has_value() ? trampoline->address() : 0; }
 };

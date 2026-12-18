@@ -97,7 +97,9 @@ TEST_CASE(
   // the Safe coldpatch FunctionHook. Stage 7 (ADR-0013) implements the
   // page-trap strategy internally, but PageTrapPatching stays ABSENT
   // (execution gate unproven, §7.4) and the deprecated InlineHotPatch alias
-  // is permanently 0. Stage 8 (ADR-0015) adds GeneratedCode. The other
+  // is permanently 0. Stage 8 (ADR-0015) adds GeneratedCode. Stage 9
+  // (ADR-0016) adds RegisterContext (entry-boundary saved-context hooks;
+  // MidHook stays ABSENT — no mid-site API is offered). The remaining
   // interception bits are likewise absent.
   constexpr auto kMemoryCapabilities =
       Capability::QueryMemory | Capability::ChangeProtection |
@@ -105,9 +107,8 @@ TEST_CASE(
       Capability::FlushInstructionCache;
 
   constexpr auto kUnimplementedCapabilities =
-      Capability::MidHook | Capability::RegisterContext |
-      Capability::SoftwareBreakpoint | Capability::HardwareBreakpoint |
-      Capability::PageTrapPatching;
+      Capability::MidHook | Capability::SoftwareBreakpoint |
+      Capability::HardwareBreakpoint | Capability::PageTrapPatching;
 
   CHECK((platform::Capabilities() & kUnimplementedCapabilities) ==
         Capability::None);
@@ -131,6 +132,8 @@ TEST_CASE(
     CHECK(HasCapability(Capability::ThreadCoordination));
     CHECK(HasCapability(Capability::FunctionHook));
     CHECK(HasCapability(Capability::GeneratedCode));
+    CHECK(HasCapability(Capability::RegisterContext));
+    CHECK_FALSE(HasCapability(Capability::MidHook));
   }
   else
   {
@@ -144,6 +147,7 @@ TEST_CASE(
     CHECK_FALSE(HasCapability(Capability::ThreadCoordination));
     CHECK_FALSE(HasCapability(Capability::FunctionHook));
     CHECK_FALSE(HasCapability(Capability::GeneratedCode));
+    CHECK_FALSE(HasCapability(Capability::RegisterContext));
   }
   CHECK_FALSE(HasCapability(Capability::SoftwareBreakpoint));
 }

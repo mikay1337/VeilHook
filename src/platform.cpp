@@ -35,7 +35,7 @@ namespace
            Capability::FlushInstructionCache | Capability::InstructionDecoding |
            Capability::InstructionRelocation | Capability::InlineColdPatch |
            Capability::ThreadCoordination | Capability::FunctionHook |
-           Capability::GeneratedCode;
+           Capability::GeneratedCode | Capability::RegisterContext;
   }
   else
   {

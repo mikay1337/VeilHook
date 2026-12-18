@@ -289,17 +289,19 @@ Deferred: clobber/flags tracking beyond callee-saved writes, public
 
 ## Stage 9 — RegisterHook and initial MidHook
 
-- [ ] x64 saved-context representation
-- [ ] Read-only and mutable register hooks
-- [ ] Typed register views for x64 GPRs
-- [ ] Instruction-site / mid-hook mode
-- [ ] Resume semantics
+- [x] x64 saved-context representation
+- [x] Read-only and mutable register hooks
+- [x] Typed register views for x64 GPRs
+- [x] Instruction-site / mid-hook mode (entry-boundary form, ADR-0016; true mid-function sites deferred, `Capability::MidHook` absent)
+- [x] Resume semantics
 
 **Acceptance criteria**
 
-- [ ] Register views map to saved context, not live registers.
-- [ ] Read-only callbacks cannot mutate.
-- [ ] MidHook resumes at a correct instruction boundary.
+- [x] Register views map to saved context, not live registers.
+- [x] Read-only callbacks cannot mutate.
+- [x] MidHook resumes at a correct instruction boundary. (Entry-boundary: resume is the trampoline entry, whose first byte is the correctly relocated displaced block; the continuation is `target + displaced_size` by construction. True mid-function sites are a deferred follow-on — ADR-0016 §3.)
+
+**Evidence:** [`docs/implementation/stage-reports/stage-9.md`](stage-reports/stage-9.md)
 
 ---
 

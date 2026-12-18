@@ -102,6 +102,13 @@ constexpr auto kCodeNames = std::to_array<CodeName>({
     {.code = ErrorCode::InternalInvariantViolated,
      .name = "InternalInvariantViolated"},
     {.code = ErrorCode::NotConfigured, .name = "NotConfigured"},
+
+    {.code = ErrorCode::RegisterContextUnsupported,
+     .name = "RegisterContextUnsupported"},
+    {.code = ErrorCode::RegisterHookInvalidParameter,
+     .name = "RegisterHookInvalidParameter"},
+    {.code = ErrorCode::RegisterHookInstructionSiteUnsupported,
+     .name = "RegisterHookInstructionSiteUnsupported"},
 });
 
 // A code with the same value as ErrorCode::None must be the entry at index 0,
@@ -147,6 +154,7 @@ auto CategoryOf(ErrorCode code) noexcept -> ErrorCategory
     case 6: return ErrorCategory::Lifecycle;
     case 8: return ErrorCategory::Codegen;
     case 9: return ErrorCategory::Breakpoint;
+    case 11: return ErrorCategory::RegisterContext;
     default: return ErrorCategory::Internal;
   }
 }
@@ -175,6 +183,7 @@ auto Name(ErrorCategory category) noexcept -> std::string_view
     case ErrorCategory::Codegen: return "Codegen";
     case ErrorCategory::Breakpoint: return "Breakpoint";
     case ErrorCategory::Internal: return "Internal";
+    case ErrorCategory::RegisterContext: return "RegisterContext";
   }
 
   return "Unknown";

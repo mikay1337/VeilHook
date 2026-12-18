@@ -91,12 +91,17 @@ enum class ErrorCode : std::uint16_t
   CallbackThrew = 607,
   HookRecursionLimit = 608,
 
-  // 700s: reserved (owner-approved removal, 2026-12-18; never reused)
+  // 700s: reserved (owner-approved removal, 2026-12-18; never reused).
+  // Stage 9 register-context codes live at 1100s (see below).
 
   // 800s: code generation and validation
   CodeValidationFailed = 800,
   CodeMissingContinuation = 801,
   CodeInvalidTerminalFlow = 802,
+
+  // 1000s reserved for internal invariants (see below); the 700s were
+  // removed by owner approval (2026-12-18) and are never reused. Stage 9
+  // context codes live in their own 1100s group below the internal group.
 
   // 900s: breakpoints
   BreakpointSlotExhausted = 900,
@@ -106,6 +111,11 @@ enum class ErrorCode : std::uint16_t
   // 1000s: internal invariants
   InternalInvariantViolated = 1000,
   NotConfigured = 1001,
+
+  // 1100s: register context (Stage 9)
+  RegisterContextUnsupported = 1100,
+  RegisterHookInvalidParameter = 1101,
+  RegisterHookInstructionSiteUnsupported = 1102,
 };
 
 //------------------------------------------------------------------------------
@@ -124,6 +134,8 @@ enum class ErrorCategory : std::uint8_t
   Codegen = 8,
   Breakpoint = 9,
   Internal = 10,
+  // 11: register context (Stage 9)
+  RegisterContext = 11,
 };
 
 VEILHOOK_NODISCARD VEILHOOK_API auto CategoryOf(ErrorCode code) noexcept

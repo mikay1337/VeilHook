@@ -43,6 +43,7 @@
 #include "VeilHook/Error.hpp"
 #include "VeilHook/Hook.hpp"
 #include "VeilHook/Platform.hpp"
+#include "VeilHook/RegisterContext.hpp"
 #include "codegen/CodeBuilderPass.hpp"
 #include "instruction/relocation/CodeValidation.hpp"
 #include "instruction/relocation/Relocation.hpp"
@@ -253,9 +254,10 @@ auto EmitMovRegToStack(StubWriter& w, std::uint8_t reg, std::uint64_t disp)
     -> void
 {
   // mov [rsp+disp], reg : 4x 89 /r with mod=01 disp8, or mod=10 disp32.
+  // REX.R (0x04) extends the reg field (the source register).
   w.u8(static_cast<std::uint8_t>(0x48 | ((reg >= 8) ? 0x04U : 0U)));
   w.u8(0x89);
-  if (disp < 128)
+  if (disp < 128U)
   {
     w.u8(static_cast<std::uint8_t>(0x44 | ((reg & 7U) << 3U)));
     w.u8(0x24);
@@ -272,10 +274,11 @@ auto EmitMovRegToStack(StubWriter& w, std::uint8_t reg, std::uint64_t disp)
 auto EmitMovStackToReg(StubWriter& w, std::uint8_t reg, std::uint64_t disp)
     -> void
 {
-  // mov reg, [rsp+disp] : 4x 8B /r with SIB 24.
+  // mov reg, [rsp+disp] : 4x 8B /r with SIB 24. REX.R (0x04) extends the
+  // reg field (the destination register).
   w.u8(static_cast<std::uint8_t>(0x48 | ((reg >= 8) ? 0x04U : 0U)));
   w.u8(0x8B);
-  if (disp < 128)
+  if (disp < 128U)
   {
     w.u8(static_cast<std::uint8_t>(0x44 | ((reg & 7U) << 3U)));
     w.u8(0x24);
@@ -289,6 +292,221 @@ auto EmitMovStackToReg(StubWriter& w, std::uint8_t reg, std::uint64_t disp)
   }
 }
 
+// Builds the Stage 9 register-context detour (ADR-0016).
+//
+// Frame discipline: the detour is entered with the exact pre-call state the
+// original function would have seen (rsp = entry_rsp, 8 mod 16; the only
+// incoming transfer is the patch's jmp, which pushes nothing). The detour
+// (1) sub rsp, FRAME (FRAME = sizeof(X64SavedContext), rounded up to 16);
+// (2) records the incoming rsp (= rsp + FRAME) as the saved rsp slot and the
+// hook site as rip; (3) `lock inc [r10]` on the bundle's inflight counter
+// (r10 = bundle pointer, loaded before the sub, preserved across the call in
+// its callee-saved... r10 is caller-saved, so the thunk's frame is free to
+// clobber it — the guard decrements inflight through the *stored* bundle
+// pointer argument, not r10, so nothing here needs r10 after the inc);
+// (4) saves all 16 GPRs, rflags (pushfq/pop), and xmm0..xmm5 into the frame
+// at their canonical offsets; (5) `call rax` = thunk(bundle, &context) —
+// rcx = bundle, rdx = context (rsp+0 at the call, i.e. &context); the
+// sub keeps `call` ABI-aligned (entry rsp 8 mod 16, FRAME multiple of 16,
+// so callee rsp = entry - FRAME - 8 = 0 mod 16 as required); (6) restores
+// xmm0..5, rflags, and all GPRs except rsp; (7) restores rsp from the saved
+// slot (== entry_rsp); (8) `jmp [rip+0]` to the trampoline entry (inline
+// absolute address — deliberately not the continuation: the restored
+// registers, including mutated ones, must be live when the displaced block
+// executes). The thunk decrements inflight before returning.
+auto BuildRegisterDetourStub(MemoryOperations& memory,
+                             std::uint64_t target_address,
+                             const HookBuildRequest& request,
+                             std::uintptr_t trampoline_entry)
+    -> Result<std::pair<Allocation, std::uintptr_t>>
+{
+  if (request.register_bundle == nullptr || request.callback_address == 0 ||
+      trampoline_entry == 0)
+  {
+    return Fail(ErrorCode::RelocationFailed,
+                "register detour requires bundle, thunk and trampoline");
+  }
+
+  constexpr std::size_t kContextSize = sizeof(X64SavedContext);
+  static_assert(
+      kContextSize % 16 == 0,
+      "saved-context frame must be a multiple of 16 bytes (ADR-0016)");
+  // Win64 shadow space: the thunk may spill rcx/rdx/r8/r9 into the 32 bytes
+  // above its entry rsp. Reserve that region below the context so callee
+  // spills can never overwrite saved slots (the context sits at rsp+40:
+  // 8 bytes alignment padding + 32 bytes shadow space). The frame total
+  // (40 + context, context ≣ 0 mod 16) is ≣ 8 mod 16, so after `sub rsp`
+  // the detour's rsp is 0 mod 16 and the `call` leaves the thunk entered
+  // with rsp ≡ 8 mod 16 — the Win64 ABI alignment the callee expects.
+  constexpr std::uint64_t kShadow = 32;
+  constexpr std::uint64_t kAlignPad = 8;
+  constexpr std::uint64_t kCtxOff = kAlignPad + kShadow;  // 40
+  constexpr std::uint64_t kFrame = kCtxOff + kContextSize;
+  static_assert(kFrame % 16 == 8, "detour frame must be 8 mod 16 (ADR-0016)");
+  constexpr std::uint64_t kGprBase = kCtxOff + offsetof(X64SavedContext, gprs);
+  constexpr std::uint64_t kRflagsOff = kCtxOff + kRflagsOffset;
+  constexpr std::uint64_t kRipOff = kCtxOff + kRipOffset;
+  constexpr std::uint64_t kXmmBase = kCtxOff + kXmmBaseOffset;
+
+  constexpr std::uint8_t kRax = 0;
+  constexpr std::uint8_t kRc = 1;
+  constexpr std::uint8_t kRdx = 2;
+  constexpr std::uint8_t kR11 = 11;
+  constexpr std::uint8_t kRsp = 4;
+
+  std::vector<std::byte> code;
+  code.reserve(1024);
+  StubWriter w{code};
+
+  // Emission order (single pass; no fixups):
+  //   r10 = bundle; lock inc [r10]; sub rsp, FRAME; save rip/rsp/GPRs/rflags/
+  //   xmm into the frame; call thunk; restore xmm/rflags/GPRs; restore rsp
+  //   from its slot; restore rax through r11; jmp [rip+0] -> trampoline.
+  //
+  // rax is saved into its slot before any scratch use, and every source value
+  // is read before it is overwritten. The `mov [rsp+disp], reg` forms used
+  // here (StubWriter helpers) address the post-sub frame, so the pre-sub
+  // rax save targets [entry_rsp - FRAME + slot] only after the sub — rax must
+  // therefore be saved AFTER the sub but BEFORE the imm64/lea scratch loads.
+  // The sequence below does exactly that; nothing before the sub touches rax.
+  // Save the ORIGINAL r10 first (slot 10) — the prelude loads r10 with the
+  // bundle pointer, and nothing may overwrite the slot-10 save afterwards.
+  // (The entry rsp has not been adjusted yet, so the slot is addressed at
+  // the frame-relative displacement: -FRAME + kGprBase + 10*8 by the time
+  // rsp is adjusted. Simplest correct order: adjust rsp first, then save
+  // everything uniformly. The bundle pointer goes to r11 — a register the
+  // saves below preserve through their slots — and the thunk-argument setup
+  // moves r11 -> rcx.)
+  EmitMovRegImm64(w, kR11,
+                  reinterpret_cast<std::uint64_t>(request.register_bundle));
+  w.u8(0xF0);
+  w.u8(0x41);
+  w.u8(0xFF);  // lock inc dword [r11]: F0 41 FF 03 (rm=3 -> r11)
+  w.u8(0x03);
+  // sub rsp, FRAME (after the inc so r11 was loaded pre-sub; r11 survives).
+  w.u8(0x48);
+  w.u8(0x81);
+  w.u8(0xEC);
+  w.u32(static_cast<std::uint32_t>(kFrame));
+  // Save rax into its slot before any scratch load clobbers it.
+  EmitMovRegToStack(w, kRax, kGprBase + 0);
+  // rip slot.
+  EmitMovRegImm64(w, kRax, target_address);
+  EmitMovRegToStack(w, kRax, kRipOff);
+  // rsp slot: lea rax, [rsp+FRAME] (the pre-sub entry rsp).
+  w.u8(0x48);
+  w.u8(0x8D);
+  w.u8(0x84);
+  w.u8(0x24);
+  w.u32(static_cast<std::uint32_t>(kFrame));
+  EmitMovRegToStack(w, kRax, kGprBase + (kRspIndex * 8ULL));
+  // Remaining GPRs 1..15 except rsp. NOTE: r11's slot now holds the bundle
+  // pointer (loaded above); the restore loop reloads r11 from the slot, so
+  // the *thunk setup* must copy r11 -> rcx BEFORE the restore loop runs —
+  // it does (the call sequence above). The original r11 incoming value is
+  // overwritten in the slot: r11 is caller-saved scratch, and the Stage 6
+  // shim already clobbers it the same way. Documented in ADR-0016.
+  for (std::uint8_t reg = 1; reg < 16; ++reg)
+  {
+    if (reg == kRsp) { continue; }
+    EmitMovRegToStack(w, reg,
+                      kGprBase + (static_cast<std::uint64_t>(reg) * 8ULL));
+  }
+  // rflags: pushfq ; pop rax ; mov [rsp+kRflagsOff], rax.
+  w.u8(0x9C);  // pushfq
+  w.u8(0x58);  // pop rax
+  EmitMovRegToStack(w, kRax, kRflagsOff);
+  // xmm0..xmm5: movups [rsp+disp], xmmI. Encoding: [REX] 0F 11 /r,
+  // mod=10 (disp32), reg=xmmI, rm=100 (SIB follows), SIB=0x24 ([rsp]).
+  // xmm6+ would need REX.R; I < 6 here by construction.
+  for (std::uint8_t i = 0; i < 6; ++i)
+  {
+    if (i >= 8) { w.u8(0x44); }
+    w.u8(0x0F);
+    w.u8(0x11);
+    w.u8(static_cast<std::uint8_t>(0x84 | ((i & 7U) << 3U)));
+    w.u8(0x24);
+    w.u32(static_cast<std::uint32_t>(kXmmBase +
+                                     (static_cast<std::uint64_t>(i) * 16ULL)));
+  }
+
+  // Call thunk(bundle, context): rcx = bundle (=r11, preserved above),
+  // rdx = rsp + kCtxOff (&context — the context starts above the reserved
+  // alignment padding + shadow space). Arguments are (dst, src) pairs:
+  // bundle rides in r11 to rcx.  //
+  // NOLINT(readability-suspicious-call-argument)
+  EmitMovRegReg(w, kRc, kR11);  // NOLINT(readability-suspicious-call-argument)
+  EmitMovRegReg(w, kRdx, kRsp);
+  w.u8(0x48);  // add rdx, kCtxOff: 48 83 C2 28
+  w.u8(0x83);
+  w.u8(0xC2);
+  w.u8(static_cast<std::uint8_t>(kCtxOff));
+  EmitMovRegImm64(w, kRax, request.callback_address);
+  // call rax: FF D0 (the `mov rax, imm64` above used kRax=0.)
+  w.u8(0xFF);
+  w.u8(0xD0);
+  // (inflight-- happens in the thunk's DispatchGuard.)
+
+  // Restore xmm0..xmm5: movups xmmI, [rsp+disp]  (0F 10 /r mod=10 SIB 24).
+  for (std::uint8_t i = 0; i < 6; ++i)
+  {
+    if (i >= 8) { w.u8(0x44); }
+    w.u8(0x0F);
+    w.u8(0x10);
+    w.u8(static_cast<std::uint8_t>(0x84 | ((i & 7U) << 3U)));
+    w.u8(0x24);
+    w.u32(static_cast<std::uint32_t>(kXmmBase +
+                                     (static_cast<std::uint64_t>(i) * 16ULL)));
+  }
+
+  // Restore rflags: mov rax, [rsp+kRflagsOff]; push rax; popfq.
+  EmitMovStackToReg(w, kRax, kRflagsOff);
+  w.u8(0x50);  // push rax
+  w.u8(0x9D);  // popfq
+
+  // Restore GPRs 1..15 except rsp (rsp restored last, from its slot).
+  for (std::uint8_t reg = 1; reg < 16; ++reg)
+  {
+    if (reg == kRsp) { continue; }
+    EmitMovStackToReg(w, reg,
+                      kGprBase + (static_cast<std::uint64_t>(reg) * 8ULL));
+  }
+  (void)kR11;
+
+  // Restore rax and r11 from their slots BEFORE rsp is restored (the frame
+  // is addressed through the not-yet-restored rsp), then restore rsp itself:
+  // mov rsp, [rsp+rsp_slot_disp] reads the slot before rsp changes (single
+  // instruction), so rsp := entry_rsp exactly.
+  // mov rax, [rsp+kGprBase]: 48 8B 84 24 disp32 (reg=0).
+  w.u8(0x48);
+  w.u8(0x8B);
+  w.u8(0x84);
+  w.u8(0x24);
+  w.u32(static_cast<std::uint32_t>(kGprBase + 0ULL));
+  // mov rsp, [rsp+rsp_slot_disp]: 48 8B A4 24 disp32 (reg=4=rsp).
+  w.u8(0x48);
+  w.u8(0x8B);
+  w.u8(0xA4);
+  w.u8(0x24);
+  w.u32(static_cast<std::uint32_t>(kGprBase + (kRspIndex * 8ULL)));
+
+  // jmp [rip+0] ; .quad trampoline_entry  (FF 25 00 00 00 00 <imm64>)
+  w.u8(0xFF);
+  w.u8(0x25);
+  w.u32(0);
+  const std::uint64_t tramp = trampoline_entry;
+  w.u64(tramp);
+
+  auto allocated = AllocateStub(memory, target_address, code.size());
+  if (!allocated) { return std::unexpected(allocated.error()); }
+  auto allocation = std::move(allocated->first);
+  if (auto written = WriteStubBytes(memory, allocation, code); !written)
+  {
+    return std::unexpected(written.error());
+  }
+  return std::pair<Allocation, std::uintptr_t>{std::move(allocation),
+                                               allocated->second};
+}
 auto BuildOwnedDetourStub(MemoryOperations& memory,
                           std::uint64_t target_address,
                           const HookBuildRequest& request,
@@ -687,6 +905,26 @@ struct HookRegistry::Impl
       // Unsafe opt-in (PRD §6.5 example shape, ADR-0015 §3): Unsafe changes
       // only validation strictness, never the transaction guarantees.
     }
+    else if (request.dispatch_kind == HookDispatchKind::RegisterContext)
+    {
+      if (!HasCapability(Capability::RegisterContext))
+      {
+        return Fail(ErrorCode::RegisterContextUnsupported,
+                    "register hooks are not available in this configuration");
+      }
+      if (request.register_bundle == nullptr ||
+          request.destroy_register_bundle == nullptr)
+      {
+        return Fail(ErrorCode::RegisterHookInvalidParameter,
+                    "register hook bundle has not been configured");
+      }
+      if (request.safety == SafetyMode::Unsafe)
+      {
+        return Fail(ErrorCode::RegisterContextUnsupported,
+                    "unsafe mode is not supported for register hooks in "
+                    "this stage");
+      }
+    }
     else if (request.safety == SafetyMode::Unsafe)
     {
       return Fail(ErrorCode::UnsupportedCapability,
@@ -752,6 +990,11 @@ struct HookRegistry::Impl
       stub = BuildOwnedDetourStub(memory, request.target_address, request,
                                   trampoline->address());
     }
+    else if (request.dispatch_kind == HookDispatchKind::RegisterContext)
+    {
+      stub = BuildRegisterDetourStub(memory, request.target_address, request,
+                                     trampoline->address());
+    }
     else
     {
       stub = BuildDetourStub(memory, request.target_address,
@@ -788,12 +1031,24 @@ struct HookRegistry::Impl
           entry.trampoline.has_value() ? entry.trampoline->address() : 0;
       bundle->control.hook_id = id;
     }
+    if (request.register_bundle != nullptr)
+    {
+      auto* bundle =
+          static_cast<RegisterHookBundleBase*>(request.register_bundle);
+      bundle->control.trampoline_entry =
+          entry.trampoline.has_value() ? entry.trampoline->address() : 0;
+      bundle->control.hook_id = id;
+    }
     entry.owned_bundle = request.owned_bundle;
     entry.destroy_owned_bundle = request.destroy_owned_bundle;
     entry.is_code_hook =
         request.dispatch_kind == HookDispatchKind::GeneratedCode;
     entry.code_callback_storage = request.code_callback_storage;
     entry.destroy_code_callback_storage = request.destroy_code_callback_storage;
+    entry.is_register_hook =
+        request.dispatch_kind == HookDispatchKind::RegisterContext;
+    entry.register_bundle = request.register_bundle;
+    entry.destroy_register_bundle = request.destroy_register_bundle;
 
     // Insert sorted by id so batch order is deterministic (the range
     // projection is HookEntry::id, since entries are keyed by it).
@@ -842,10 +1097,13 @@ struct HookRegistry::Impl
     auto* const bundle_deleter = entry->destroy_owned_bundle;
     void* const code_storage = entry->code_callback_storage;
     auto* const code_deleter = entry->destroy_code_callback_storage;
+    void* const register_bundle = entry->register_bundle;
+    auto* const register_deleter = entry->destroy_register_bundle;
     Erase(id);
     if (deleter != nullptr) { deleter(storage); }
     if (bundle_deleter != nullptr) { bundle_deleter(bundle); }
     if (code_deleter != nullptr) { code_deleter(code_storage); }
+    if (register_deleter != nullptr) { register_deleter(register_bundle); }
     return std::unexpected(result->error);
   }
 
@@ -905,6 +1163,17 @@ struct HookRegistry::Impl
                     "in-flight calls drain");
       }
     }
+    if (entry->register_bundle != nullptr)
+    {
+      auto* bundle =
+          static_cast<RegisterHookBundleBase*>(entry->register_bundle);
+      if (bundle->control.inflight.load(std::memory_order_acquire) != 0)
+      {
+        return Fail(ErrorCode::ReclamationDeferred,
+                    "register callback still in flight; retry RemoveHook "
+                    "after in-flight calls drain");
+      }
+    }
 
     // Unpatched (or never patched). Reclamation safety (ADR-0008): coordinate
     // the trampoline range -- and, for Stage 8 generated-code hooks, the
@@ -917,8 +1186,8 @@ struct HookRegistry::Impl
         .size = entry->trampoline.has_value() ? entry->trampoline->size()
                                               : std::size_t{0}};
     std::size_t detour_range_size = 0;
-    if (entry->is_code_hook && entry->detour_address != 0 &&
-        entry->detour_allocation.has_value())
+    if ((entry->is_code_hook || entry->is_register_hook) &&
+        entry->detour_address != 0 && entry->detour_allocation.has_value())
     {
       detour_range_size = entry->detour_allocation->size();
     }
@@ -956,10 +1225,13 @@ struct HookRegistry::Impl
     auto* const deleter = entry->destroy_callable_storage;
     void* const bundle = entry->owned_bundle;
     auto* const bundle_deleter = entry->destroy_owned_bundle;
+    void* const register_bundle = entry->register_bundle;
+    auto* const register_deleter = entry->destroy_register_bundle;
     Erase(id);
     if (deleter != nullptr) { deleter(storage); }
     if (bundle_deleter != nullptr) { bundle_deleter(bundle); }
     if (code_deleter != nullptr) { code_deleter(code_storage); }
+    if (register_deleter != nullptr) { register_deleter(register_bundle); }
     return Ok();
   }
 

@@ -28,6 +28,7 @@ set(VEILHOOK_TEST_SOURCES
     test_memory_fake.cpp
     test_patch_transaction.cpp
     test_platform.cpp
+    test_register_hook.cpp
     test_relocation.cpp
     test_relocation_fuzz.cpp
     test_thread_coordination.cpp

@@ -17,6 +17,7 @@
 #include "VeilHook/Export.hpp"
 #include "VeilHook/Hook.hpp"
 #include "VeilHook/Platform.hpp"
+#include "VeilHook/RegisterContext.hpp"
 #include "VeilHook/Version.hpp"
 
 #endif  // VEILHOOK_VEILHOOK_HPP

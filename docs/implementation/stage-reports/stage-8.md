@@ -1,8 +1,8 @@
 # Stage 8 — CreateCodeHook and mutable x64 CodeBuilder over real AsmJit
 
-- Status: **implementation complete, verified locally and on hosted CI;
-  owner sign-off pending** — ADR-0015 records the adopted design
-  (ADR-0014's facade design is superseded)
+- Status: **complete and signed off by owner (2026-12-18)** — ADR-0015 is
+  **Accepted** (foreign sign-off below); ADR-0014's facade design is
+  superseded
 - Date: 2026-12-18
 - Branch: `v2` @ `8b5cb09` (committed `7cf1ede`, `209a5d7`, `8b5cb09`);
   hosted CI run `50330413847` passed (see §7).
@@ -228,8 +228,8 @@ All commands run locally (under `vcvarsall.bat x64` where needed):
   exposed local-only gaps fixed afterward: format/tidy findings and an
   MSVC 14.44-only `reinterpret_cast<std::uintptr_t>(uintptr)` rejection in
   the test file (`source<Fn>` takes the raw address directly).
-- **Owner sign-off pending.** ADR-0015 is written to the Accepted form
-  used by prior stages, but sign-off is the owner's.
+- **Owner sign-off — granted 2026-12-18.** ADR-0015 is Accepted (see its
+  §4); Stage 8 is signed off on the evidence above (§4–§5, §7).
 - **Validation depth is structural.** Register-clobber tracking beyond
   callee-saved writes (flags, shadow space, return-width ABI) is deferred
   and documented as a caller contract. Internal `call`-only subroutines

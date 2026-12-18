@@ -2,9 +2,10 @@
 
 - Status: **Accepted**
 - Date: 2026-12-18
+- Last revised: 2026-12-18
 - Stage: 8 (redesign; supersedes the public-shape decisions of ADR-0014)
 - Owner approval: approved (2026-12-18, "inherits real AsmJit API + public
-  AsmJit")
+  AsmJit"); Stage 8 signed off by the owner on 2026-12-18
 
 ## 1. Context
 
@@ -142,3 +143,16 @@ shadow-space/return-width ABI; internal `call`-only subroutines are not
 separate CFG entries; far external relocations remain rel32-bound (fail
 observably). `Capability::PageTrapPatching` stays unadvertised (ADR-0013 §8
 gaps).
+
+## 4. Approval
+
+Accepted by the owner on 2026-12-18, with Stage 8 signed off the same day.
+The design is implemented in `include/VeilHook/CodeBuilder.hpp` (public
+`CodeBuilder`, four helpers, `CreateCodeHook`), `src/codegen/AsmJitCodeBuilder.cpp`
++ `CodeBuilderPass.hpp` (two-pass emission), the `InlineBlock` mode in the
+Stage 3 relocation planner, the CFG Structural Safe validator in
+`CodeValidation.cpp`, and the `GeneratedCode` dispatch in `HookRegistry`.
+Hosted CI run `50330413847` on `8b5cb09` passed all five build presets,
+clang-format, clang-tidy, and both negative-gate jobs (9/9). Evidence:
+`docs/implementation/stage-reports/stage-8.md`. ADR-0014 is superseded
+(facade design) and retained for history.

@@ -249,9 +249,9 @@ report §6). Coldpatch remains an independent path.
 
 ## Stage 8 — CodeHook and CodeBuilder x64
 
-Status: `[~]` implementation complete, verified locally and on hosted CI;
-owner sign-off pending. ADR-0015 records the adopted design (`CodeBuilder`
-inherits `asmjit::x86::Assembler`; AsmJit public + installed; inline
+Status: `[x]` complete and signed off by owner (2026-12-18). ADR-0015 is
+**Accepted** (`Owner approval: approved (2026-12-18)`). The design
+(`CodeBuilder` inherits `asmjit::x86::Assembler`; AsmJit public + installed; inline
 `emit_relocated_code()`; CFG Structural Safe validation — terminal flow,
 stack state, Safe-mode callee-saved discipline; register-clobber beyond
 callee-saved and flags tracking deferred). ADR-0014 (facade) is superseded.

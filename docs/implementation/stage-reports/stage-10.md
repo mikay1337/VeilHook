@@ -3,7 +3,8 @@
 - Status: **implementation complete; owner sign-off pending** — ADR-0010 is
   **Accepted** (owner selections recorded below and in ADR-0010 §1, §2).
 - Date: 2026-12-19
-- Branch: `v2` (Stage 9 baseline `81bd64e`; Stage 10 changes pending commit)
+- Branch: `v2` @ `82615d0` (Stage 9 baseline `81bd64e`); hosted CI run
+  `50375625074` passed 9/9 (see §7).
 - Scope: PRD §6.8 software-breakpoint API and §12 Stage 10 only. No hardware
   breakpoints (Stage 11), no true mid-function site API (`Capability::MidHook`
   stays absent), no change to Stage 5–9 guarantees. Stage 6/7/9 guarantees
@@ -238,4 +239,10 @@ All commands run locally (under `vcvars64.bat` where needed):
 
 ## 7. Hosted CI final conclusion
 
-Pending commit and push; filled in after the hosted run completes.
+**Passed.** Run `50375625074` on `82615d0` (branch `v2`): all five presets
+(`msvc-x64-debug`, `msvc-x64-release`, `msvc-x64-shared`,
+`clang-cl-x64-debug`, `msvc-x64-asan`), `clang-format`, `clang-tidy`,
+`unsupported configurations are rejected`, and
+`x86 is rejected, opt-in does not claim support` — 9/9 jobs green. The
+clang-tidy job ran CI's full `src` + `tests` invocation over the debug and
+shared compile databases and passed with no findings.

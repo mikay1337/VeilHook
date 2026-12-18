@@ -317,9 +317,9 @@ Status: `[~]` implementation complete; owner sign-off pending. ADR-0010 is
 `Capability::SoftwareBreakpoint` advertised; `HardwareBreakpoint` and
 `MidHook` remain absent. Verified: all five presets build and pass `ctest`
 (21–22 suites), Stage 10 suite 11 cases / 267 assertions, `clang-format`
-clean, `clang-tidy` (CI invocation) clean.
-Deferred: hardware breakpoints (Stage 11), debugger arbitration beyond VEH
-chain order, unload/teardown lifecycle.
+clean, `clang-tidy` (CI invocation) clean; hosted CI run `50375625074`
+passed 9/9 on `v2` @ `82615d0`. Deferred: hardware breakpoints (Stage 11),
+debugger arbitration beyond VEH chain order, unload/teardown lifecycle.
 
 - [x] Windows x64 software breakpoint trigger
 - [x] Exception/VEH integration policy

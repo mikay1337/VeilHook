@@ -187,4 +187,5 @@ Accepted by the owner on 2026-12-19 with the Stage 10 selections recorded in
 delivery and mutation, flags, multiple sites, RIP-relative/one-byte
 relocation, concurrent threads, reentrancy, in-flight removal deferral,
 unrelated-exception pass-through, earlier-handler coexistence) and
-`docs/implementation/stage-reports/stage-10.md`.
+`docs/implementation/stage-reports/stage-10.md`. Hosted CI run `50375625074`
+on `82615d0` passed 9/9.

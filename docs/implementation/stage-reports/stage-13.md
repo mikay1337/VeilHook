@@ -257,5 +257,5 @@ clang-cl/clang-tidy diagnostics.
 [`../release-readiness-v1.0.md`](../release-readiness-v1.0.md) on 2026-12-19,
 accepted the documented limitations and PRD §16 open status, and authorized
 the annotated tag `v1.0.0` at commit `207b401`. See
-[`../releases/v1.0.0-approval.md`](../releases/v1.0.0-approval.md) and
-[`../releases/v1.0.0.md`](../releases/v1.0.0.md).
+[`../../releases/v1.0.0-approval.md`](../../releases/v1.0.0-approval.md) and
+[`../../releases/v1.0.0.md`](../../releases/v1.0.0.md).

@@ -18,8 +18,9 @@ owner sign-off remains pending. Stage 12 (foreign-hook interoperability) was
 withdrawn by owner decision and is not part of the library. Stage 13 added
 stress/fuzz hardening, static analysis and ASan coverage, reproducible local
 benchmarks, runnable examples, installed-consumer smoke tests, license
-notices, and CPack packages. The owner approved the release on 2026-12-19 and
-authorized tag `v1.0.0` at commit `207b401`; see the
+notices, and CPack packages. The owner approved the release on 2026-12-19; the
+annotated tag `v1.0.0` points at the reviewed commit `207b401` and the GitHub
+Release is published with the static/shared ZIPs and checksums. See the
 [release notes](docs/releases/v1.0.0.md), the
 [release-readiness report](docs/implementation/release-readiness-v1.0.md), and
 the [approval record](docs/releases/v1.0.0-approval.md).
@@ -131,6 +132,8 @@ for the recorded local Release run.
 - [`docs/implementation/stage-reports/`](docs/implementation/stage-reports/) — per-stage evidence.
 - [`docs/implementation/release-readiness-v1.0.md`](docs/implementation/release-readiness-v1.0.md) — release gate, limitations, and owner review.
 - [`docs/implementation/v1.0-api-abi-review.md`](docs/implementation/v1.0-api-abi-review.md) — v1.0 API/ABI review.
+- [`docs/releases/v1.0.0.md`](docs/releases/v1.0.0.md) — v1.0.0 release notes, publication status, and artifacts.
+- [`docs/releases/v1.0.0-approval.md`](docs/releases/v1.0.0-approval.md) — owner approval and release authorization record.
 
 ## License
 

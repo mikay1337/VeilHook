@@ -5,8 +5,8 @@
 - Version: `1.0.0` (Windows x64, MSVC ABI — MSVC and clang-cl, static and
   shared)
 - Date: 2026-12-19
-- Branch / commit: `v2` @ `e106d73` (Stage 11 baseline) plus the Stage 13
-  working tree (commit and hosted CI run pending; see §6.6)
+- Branch / commit: `v2` @ `207b401` (Stage 13; based on the Stage 11 baseline
+  `e106d73`). Hosted CI run `50420267532` is green.
 - Review gate: ADR-0017 §2.2 — tag `v1.0.0` only after the owner reviews and
   accepts this report and the [Stage 13 report](stage-reports/stage-13.md).
 - Related: [`../architecture/public-api.md`](../architecture/public-api.md),
@@ -117,9 +117,12 @@ details.
   exports present among 158 shared-DLL exports, headers self-contained,
   package/version consistent at `1.0.0`; documented internal-export hygiene
   limitation and AsmJit public dependency.
-- **Hosted CI:** pending push of the Stage 13 commit; run ID, result, and
-  artifact confirmation will be recorded in the Stage 13 report §8 and here
-  before owner sign-off.
+- **Hosted CI:** green on the Stage 13 commit `207b401` — run
+  [`50420267532`](https://github.com/mikay1337/VeilHook/actions/runs/50420267532),
+  all nine jobs successful, 8 artifacts (`ci-evidence-*` per preset,
+  `benchmark-msvc-x64-release`, `package-msvc-x64-{release,shared}`). Details,
+  including the two hosted-only clang-cl/clang-tidy fixes, are in the
+  [Stage 13 report](stage-reports/stage-13.md) §4 and §8.
 
 ## 4. Known limitations and unsupported cases
 
@@ -230,8 +233,8 @@ These are deliberate v1.0.0 boundaries, documented rather than silent gaps:
     performance guarantee.
 19. **Documentation/process status.** Stage 3 remains marked `[~]` pending
     owner review in the roadmap (implementation and criteria are green).
-    Hosted CI result for Stage 13 is pending the push and will be recorded
-    before the tag.
+    Hosted CI for Stage 13 is green (run `50420267532` on `207b401`); the
+    remaining gate is owner review of this report and the Stage 13 report.
 
 ## 5. PRD §16 open decisions
 
@@ -263,17 +266,18 @@ being silently treated as settled:
   limitations remain inherent to the accepted design; they are explicit in
   §4 and tested/refused where detectable. Unsafe generated-code opt-in and
   callback behavior remain caller responsibility.
-- **Release blockers:** none technical from local verification. The remaining
-  blockers are procedural: hosted CI must pass on the pushed Stage 13 commit,
-  and the owner must review and accept this report and the Stage 13 report per
-  ADR-0017 before tagging `v1.0.0`.
+- **Release blockers:** none technical. Local verification on all five presets
+  and hosted CI run `50420267532` are green. The only remaining blocker is
+  procedural: the owner must review and accept this report and the Stage 13
+  report per ADR-0017 before tagging `v1.0.0`.
 
 ## 7. Owner review and sign-off
 
 - [ ] Owner has reviewed the Stage 13 report and this release-readiness report.
 - [ ] Owner has reviewed and accepted the API/ABI review findings and known
       limitations (§4–§5).
-- [ ] Hosted Windows x64 CI on the final Stage 13 commit is green and recorded.
+- [x] Hosted Windows x64 CI on the final Stage 13 commit is green and recorded
+      (run `50420267532` on `207b401`, 9/9 jobs, 8 artifacts).
 - [ ] Owner authorizes tagging `v1.0.0` (tag not to be created before this
       box is checked).
 

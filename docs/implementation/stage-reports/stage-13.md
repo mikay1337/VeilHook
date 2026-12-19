@@ -3,8 +3,8 @@
 - Status: **implementation and local verification complete; owner review of
   the release-readiness report pending before tagging `v1.0.0`** (ADR-0017).
 - Date: 2026-12-19
-- Branch: `v2` @ `e106d73` (Stage 11 baseline) plus the Stage 13 working tree
-  (commit pending; hosted CI result is recorded in §8 after the push).
+- Branch/commit: `v2` @ `207b401` (Stage 13; based on the Stage 11 baseline
+  `e106d73`). Hosted CI run `50420267532` is green — see §8.
 - Scope: PRD §12 Stage 13, §13 (testing, determinism, benchmarks), §14
   (examples), §15/§17 (release), and ADR-0017 (owner-approved license,
   version/packaging, and benchmark CI policy). No new backend capability was
@@ -100,6 +100,19 @@ PRD §12 Stage 13 / §13 / §14 / §17:
    metadata step/upload would have missed it. Fixed to
    `--output-junit Testing/junit-<name>.xml`, which lands at
    `out/build/<preset>/Testing/junit-<name>.xml`.
+5. **Hosted clang-cl `-Wcast-function-type-mismatch`.** The benchmark read
+   `RtlGetVersion` through `GetProcAddress` and cast `FARPROC` to a typed
+   function pointer. Local clang-cl 22 accepted it; the hosted clang-cl
+   (VS 2022 17.14) rejected it with `-Werror`. Fixed by declaring
+   `RtlGetVersion` (`extern "C" __declspec(dllimport)`) and linking `ntdll`
+   directly, which removes the cast entirely.
+6. **clang-tidy `bugprone-casting-through-void`.** An intermediate fix routed
+   the same cast through `void*`, which clang-tidy 22.1.8 rejected with
+   `-warnings-as-errors`. The final `RtlGetVersion` declaration/link above
+   satisfies both clang-cl and clang-tidy. The workflow also now captures each
+   leg's build log, emits compiler errors as check-run annotations, and
+   resolves `CMAKE_CXX_COMPILER:UNINITIALIZED=clang-cl` in the metadata step
+   (the earlier metadata failure was a workflow bug, not a product bug).
 
 ## 5. Verification environment and commands
 
@@ -211,10 +224,32 @@ report, and Stage 3 remains `[~]` pending owner sign-off in the roadmap.
 
 ## 8. Hosted CI
 
-**Pending push of the Stage 13 commit.** After pushing `v2`, the hosted
-Windows x64 workflow (five presets, `clang-format`, `clang-tidy`, `gate`,
-`gate-x86`) is run and the run ID/result plus artifact confirmation are
-recorded here and in the release-readiness report before owner review.
+Hosted run **`50420267532`** on commit `207b401` (`v2`) is **green**: all nine
+jobs succeeded (`gate`, `gate-x86` / "x86 is rejected, opt-in does not claim
+support", `unsupported configurations are rejected`, `clang-format`,
+`msvc-x64-debug`, `msvc-x64-release`, `msvc-x64-shared`, `clang-cl-x64-debug`,
+`clang-tidy`), total duration 15m 14s. Eight artifacts were uploaded:
+
+- `ci-evidence-{msvc-x64-debug,msvc-x64-release,msvc-x64-shared,msvc-x64-asan,clang-cl-x64-debug}`
+  (`veilhook-ci-v1` metadata JSON with compiler, OS, architecture, build type
+  and test results, plus the JUnit XML and build log for each leg),
+- `benchmark-msvc-x64-release` (report-only JSON/text smoke),
+- `package-msvc-x64-release` and `package-msvc-x64-shared`
+  (`VeilHook-1.0.0-windows-x64-<kind>-release.zip`).
+
+Two hosted-only build defects were found and fixed on the way to this run (see
+§4 items 5–6); the earlier runs on `eee4a92` and `28b9718` failed only those
+clang-cl/clang-tidy diagnostics.
+
+### 8.1 CI evidence for the acceptance criteria
+
+- Compiler/OS/architecture/build type/test results are in each
+  `ci-evidence-<preset>` artifact (`veilhook-ci-v1` schema) and in the JUnit
+  XML next to it.
+- Examples run in CI on every build preset (`example_*` CTest cases).
+- Benchmark artifact carries the PRD §13.4 metadata and the smoke results; no
+  threshold is enforced.
+- CPack ZIPs are produced and uploaded by CI itself, not only locally.
 
 ## 9. Owner review gate
 

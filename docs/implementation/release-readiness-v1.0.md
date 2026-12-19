@@ -1,7 +1,6 @@
 # VeilHook v1.0.0 — Release Readiness Report
 
-- Status: **Release candidate ready for owner review; `v1.0.0` tag NOT yet
-  authorized.**
+- Status: **APPROVED by the Project Owner on 2026-12-19; `v1.0.0` tag and release authorized.**
 - Version: `1.0.0` (Windows x64, MSVC ABI — MSVC and clang-cl, static and
   shared)
 - Date: 2026-12-19
@@ -266,19 +265,23 @@ being silently treated as settled:
   limitations remain inherent to the accepted design; they are explicit in
   §4 and tested/refused where detectable. Unsafe generated-code opt-in and
   callback behavior remain caller responsibility.
-- **Release blockers:** none technical. Local verification on all five presets
-  and hosted CI run `50420267532` are green. The only remaining blocker is
-  procedural: the owner must review and accept this report and the Stage 13
-  report per ADR-0017 before tagging `v1.0.0`.
+- **Release blockers:** none technical and none procedural. Local verification
+  on all five presets and hosted CI run `50420267532` are green, and the owner
+  approved the release on 2026-12-19 (see §7 and
+  [`releases/v1.0.0.md`](../releases/v1.0.0.md)).
 
 ## 7. Owner review and sign-off
 
-- [ ] Owner has reviewed the Stage 13 report and this release-readiness report.
-- [ ] Owner has reviewed and accepted the API/ABI review findings and known
+- [x] Owner has reviewed the Stage 13 report and this release-readiness report.
+- [x] Owner has reviewed and accepted the API/ABI review findings and known
       limitations (§4–§5).
 - [x] Hosted Windows x64 CI on the final Stage 13 commit is green and recorded
       (run `50420267532` on `207b401`, 9/9 jobs, 8 artifacts).
-- [ ] Owner authorizes tagging `v1.0.0` (tag not to be created before this
-      box is checked).
+- [x] Owner authorizes tagging `v1.0.0` at commit `207b401`.
 
-Owner: ____________________  Date: ______________  Decision: ______________
+- Decision: **APPROVED — AUTHORIZE v1.0.0 RELEASE**
+- Approval authority: Project Owner
+- Authorized commit: `207b401` (branch `v2`)
+- Authorized tag: `v1.0.0`
+- Owner decision date: 2026-12-19
+- Full approval text: [`releases/v1.0.0-approval.md`](../releases/v1.0.0-approval.md)

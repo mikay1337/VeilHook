@@ -385,11 +385,11 @@ stage are unchanged.
 
 ## Stage 13 — Hardening and Windows x64 first release
 
-Status: `[~]` implementation, local verification, and hosted CI complete;
-release-readiness report pending owner review before the `v1.0.0` tag
-(ADR-0017). No new backend capability was added; `Capability::MidHook`,
-`Capability::PageTrapPatching`, and `Capability::InlineHotPatch` remain absent.
-Implemented on `v2` (`207b401`):
+Status: `[x]` complete — implementation, local verification, and hosted CI
+passed; owner approved the release on 2026-12-19 and authorized tag `v1.0.0`
+at commit `207b401` (ADR-0017). No new backend capability was added;
+`Capability::MidHook`, `Capability::PageTrapPatching`, and
+`Capability::InlineHotPatch` remain absent. Implemented on `v2` (`207b401`):
 `tests/test_stage13_stress.cpp` (11 cases / 740 assertions mapping PRD §13.2
 scenarios 1–4, 6–12), `tests/test_codebuilder_fuzz.cpp` (1 case / 46,166
 assertions), `benchmarks/`, eight runnable examples in `examples/`, installed
@@ -399,11 +399,13 @@ CI matrix artifacts/metadata, and refreshed architecture/API/ABI docs. All five
 presets build and pass `ctest` locally (33/33; shared 34/34), `clang-format`
 and `clang-tidy` are clean, the local full Release benchmark is recorded, and
 static/shared CPack ZIPs contain the documented install tree, and hosted CI run
-`50420267532` is green (9/9 jobs, 8 artifacts). Deferred:
-owner review of `docs/implementation/release-readiness-v1.0.md` and tagging
-`v1.0.0`; Stage 3 remains `[~]` pending owner review (unchanged here; its
-acceptance criteria remain green in the Stage 13 suite). PRD §16 open decisions
-other than the ADR-0017 license/packaging/benchmark decisions remain open.
+`50420267532` is green (9/9 jobs, 8 artifacts). The release-readiness report was
+approved by the owner on 2026-12-19 and tag `v1.0.0` was authorized at commit
+`207b401` (see [`releases/v1.0.0-approval.md`](../releases/v1.0.0-approval.md)
+and [`releases/v1.0.0.md`](../releases/v1.0.0.md)). Stage 3 remains `[~]`
+pending owner review (unchanged here; its acceptance criteria remain green in
+the Stage 13 suite). PRD §16 open decisions other than the ADR-0017
+license/packaging/benchmark decisions remain open.
 
 - [x] Full test suite stabilization (five presets locally; hosted CI green)
 - [x] Stress and fuzz testing
@@ -420,7 +422,8 @@ other than the ADR-0017 license/packaging/benchmark decisions remain open.
 - [x] No known critical memory-safety, race, or lifecycle defect.
 - [x] Examples compile and run in CI (registered as CTest on every preset;
       hosted CI run `50420267532` green).
-- [ ] Release-readiness report reviewed before tagging.
+- [x] Release-readiness report reviewed and approved before tagging
+      (2026-12-19; tag `v1.0.0` authorized at `207b401`).
 
 **Evidence:** [`docs/implementation/stage-reports/stage-13.md`](stage-reports/stage-13.md)
 and [`docs/implementation/release-readiness-v1.0.md`](release-readiness-v1.0.md)

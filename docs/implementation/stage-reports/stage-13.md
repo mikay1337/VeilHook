@@ -1,7 +1,7 @@
 # Stage 13 — Hardening and Windows x64 first release
 
-- Status: **implementation and local verification complete; owner review of
-  the release-readiness report pending before tagging `v1.0.0`** (ADR-0017).
+- Status: **complete — accepted by the Project Owner on 2026-12-19; release
+  `v1.0.0` authorized** (ADR-0017).
 - Date: 2026-12-19
 - Branch/commit: `v2` @ `207b401` (Stage 13; based on the Stage 11 baseline
   `e106d73`). Hosted CI run `50420267532` is green — see §8.
@@ -253,6 +253,9 @@ clang-cl/clang-tidy diagnostics.
 
 ## 9. Owner review gate
 
-**Not yet granted.** Per ADR-0017 §2.2, `v1.0.0` is tagged only after the
-owner reviews and accepts this report and
-[`../release-readiness-v1.0.md`](../release-readiness-v1.0.md).
+**Granted.** The Project Owner reviewed and approved this report and
+[`../release-readiness-v1.0.md`](../release-readiness-v1.0.md) on 2026-12-19,
+accepted the documented limitations and PRD §16 open status, and authorized
+the annotated tag `v1.0.0` at commit `207b401`. See
+[`../releases/v1.0.0-approval.md`](../releases/v1.0.0-approval.md) and
+[`../releases/v1.0.0.md`](../releases/v1.0.0.md).

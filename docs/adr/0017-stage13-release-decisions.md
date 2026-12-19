@@ -5,8 +5,10 @@
 - Last revised: 2026-12-19
 - Stage: 13 (Hardening and Windows x64 first release)
 - Owner approval: approved (2026-12-19) for license, version/package, and
-  benchmark CI policy; release tagging remains gated on owner review of the
-  release-readiness report.
+  benchmark CI policy. The `v1.0.0` tagging gate (§2.2) was satisfied on
+  2026-12-19 when the owner reviewed and accepted the release-readiness report
+  and authorized the tag at commit `207b401`
+  (see [`../releases/v1.0.0-approval.md`](../releases/v1.0.0-approval.md)).
 
 ## 1. Context
 

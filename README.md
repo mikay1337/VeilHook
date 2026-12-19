@@ -11,15 +11,18 @@
 
 Modern C++23, in-process function and execution-flow hooking library.
 
-**Status: Stage 13 — Windows x64 v1.0.0 release readiness.** Stages 0–11 are
-implemented and tested; all are signed off except Stage 3, whose implementation
-and criteria are green but whose roadmap owner sign-off remains pending. Stage
-12 (foreign-hook interoperability) was withdrawn by owner decision and is not
-part of the library. Stage 13 adds stress/fuzz hardening, static analysis and
-ASan coverage, reproducible local benchmarks, runnable examples,
-installed-consumer smoke tests, license notices, and CPack packages. The
-`v1.0.0` tag is gated on the owner reviewing the
-[release-readiness report](docs/implementation/release-readiness-v1.0.md).
+**Status: v1.0.0 released (2026-12-19).** Windows x64, MSVC ABI, C++23,
+static and shared. Stages 0–11 are implemented and tested; all are signed off
+except Stage 3, whose implementation and criteria are green but whose roadmap
+owner sign-off remains pending. Stage 12 (foreign-hook interoperability) was
+withdrawn by owner decision and is not part of the library. Stage 13 added
+stress/fuzz hardening, static analysis and ASan coverage, reproducible local
+benchmarks, runnable examples, installed-consumer smoke tests, license
+notices, and CPack packages. The owner approved the release on 2026-12-19 and
+authorized tag `v1.0.0` at commit `207b401`; see the
+[release notes](docs/releases/v1.0.0.md), the
+[release-readiness report](docs/implementation/release-readiness-v1.0.md), and
+the [approval record](docs/releases/v1.0.0-approval.md).
 
 Implemented on Windows x64:
 

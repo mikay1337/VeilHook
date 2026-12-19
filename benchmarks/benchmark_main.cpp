@@ -157,31 +157,28 @@ struct OsInfo
   std::string build;
 };
 
+// RtlGetVersion is exported by ntdll and is not declared by the public SDK
+// headers. Linking ntdll directly avoids a FARPROC function-pointer cast,
+// which clang-cl rejects with -Wcast-function-type-mismatch and clang-tidy
+// rejects through bugprone-casting-through-void/bitwise-pointer-cast.
+extern "C" __declspec(dllimport) auto NTAPI
+RtlGetVersion(OSVERSIONINFOW* version_info) -> LONG;
+
 auto QueryOsInfo() -> OsInfo
 {
   OsInfo info;
   info.name = WindowsProductName();
 
-  using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOW*);
   OSVERSIONINFOW os{};
   os.dwOSVersionInfoSize = sizeof(os);
-  HMODULE ntdll = ::GetModuleHandleW(L"ntdll.dll");
-  if (ntdll != nullptr)
+  if (RtlGetVersion(&os) == 0)
   {
-    // Go through void* so clang-cl's -Wcast-function-type-mismatch does not
-    // reject the FARPROC signature mismatch (the resolved symbol has the
-    // documented RtlGetVersion signature).
-    auto* get_version = reinterpret_cast<RtlGetVersionFn>(
-        reinterpret_cast<void*>(::GetProcAddress(ntdll, "RtlGetVersion")));
-    if (get_version != nullptr && get_version(&os) == 0)
-    {
-      info.version = std::to_string(os.dwMajorVersion) + "." +
-                     std::to_string(os.dwMinorVersion) + "." +
-                     std::to_string(os.dwBuildNumber);
-      info.build = std::to_string(os.dwBuildNumber);
-      if (info.name.empty()) { info.name = "Windows " + info.version; }
-      return info;
-    }
+    info.version = std::to_string(os.dwMajorVersion) + "." +
+                   std::to_string(os.dwMinorVersion) + "." +
+                   std::to_string(os.dwBuildNumber);
+    info.build = std::to_string(os.dwBuildNumber);
+    if (info.name.empty()) { info.name = "Windows " + info.version; }
+    return info;
   }
   if (info.name.empty()) { info.name = "Windows (unknown version)"; }
   info.version = "unknown";

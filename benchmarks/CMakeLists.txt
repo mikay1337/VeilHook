@@ -35,7 +35,7 @@ configure_file(
 add_executable(veilhook_benchmarks benchmark_main.cpp)
 
 target_link_libraries(veilhook_benchmarks
-    PRIVATE VeilHook::VeilHook VeilHook::cxx_flags VeilHook::warnings advapi32)
+    PRIVATE VeilHook::VeilHook VeilHook::cxx_flags VeilHook::warnings advapi32 ntdll)
 
 target_include_directories(veilhook_benchmarks PRIVATE
     "${PROJECT_SOURCE_DIR}/src"

@@ -64,7 +64,25 @@ jobs:
         run: cmake --preset ${{ matrix.preset }}
 
       - name: Build
-        run: cmake --build --preset ${{ matrix.preset }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out/logs | Out-Null
+          $log = "out/logs/build-${{ matrix.name }}.log"
+          cmake --build --preset ${{ matrix.preset }} 2>&1 |
+            Tee-Object -FilePath $log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            $errors = Get-Content $log |
+              Where-Object { $_ -match 'error:|fatal error|FAILED:|LNK\d+|error C\d+' } |
+              Select-Object -First 20
+            if (-not $errors) {
+              $errors = Get-Content $log | Select-Object -Last 20
+            }
+            foreach ($line in $errors) {
+              Write-Host "::error title=Build failure::$line"
+            }
+            exit $code
+          }
 
       - name: Test
         id: test
@@ -108,8 +126,17 @@ jobs:
           $name = '${{ matrix.name }}'
           $buildDir = "out/build/$preset"
           $cache = Get-Content "$buildDir/CMakeCache.txt"
-          $compilerPath = (($cache | Select-String '^CMAKE_CXX_COMPILER:FILEPATH=' |
-            Select-Object -First 1).Line -split '=', 2)[1]
+          # CMake may store the compiler as CMAKE_CXX_COMPILER:FILEPATH
+          # (auto-detected) or CMAKE_CXX_COMPILER:UNINITIALIZED (a preset
+          # cache value such as "clang-cl"). Resolve both to a real executable.
+          $compilerEntry = ($cache |
+            Select-String '^CMAKE_CXX_COMPILER(:[A-Z]+)?=' |
+            Select-Object -First 1).Line
+          $compilerPath = ($compilerEntry -split '=', 2)[1]
+          if (-not (Test-Path $compilerPath)) {
+            $resolvedCompiler = Get-Command $compilerPath -ErrorAction SilentlyContinue
+            if ($resolvedCompiler) { $compilerPath = $resolvedCompiler.Source }
+          }
           $buildType = (($cache | Select-String '^CMAKE_BUILD_TYPE:STRING=' |
             Select-Object -First 1).Line -split '=', 2)[1]
           $PSNativeCommandUseErrorActionPreference = $false
@@ -178,6 +205,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path out/metadata | Out-Null
           $metadata | ConvertTo-Json -Depth 8 |
             Set-Content -Encoding utf8 "out/metadata/ci-$name.json"
+          Write-Host "::notice title=Compiler ($name)::$compilerPath :: $compilerVersion"
 
       - name: Upload CI evidence
         if: always()
@@ -187,6 +215,7 @@ jobs:
           path: |
             out/build/${{ matrix.preset }}/Testing/**
             out/metadata/ci-${{ matrix.name }}.json
+            out/logs/build-${{ matrix.name }}.log
           if-no-files-found: ignore
 
       - name: Upload benchmark report (Release)

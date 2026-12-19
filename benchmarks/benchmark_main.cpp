@@ -168,8 +168,11 @@ auto QueryOsInfo() -> OsInfo
   HMODULE ntdll = ::GetModuleHandleW(L"ntdll.dll");
   if (ntdll != nullptr)
   {
+    // Go through void* so clang-cl's -Wcast-function-type-mismatch does not
+    // reject the FARPROC signature mismatch (the resolved symbol has the
+    // documented RtlGetVersion signature).
     auto* get_version = reinterpret_cast<RtlGetVersionFn>(
-        ::GetProcAddress(ntdll, "RtlGetVersion"));
+        reinterpret_cast<void*>(::GetProcAddress(ntdll, "RtlGetVersion")));
     if (get_version != nullptr && get_version(&os) == 0)
     {
       info.version = std::to_string(os.dwMajorVersion) + "." +

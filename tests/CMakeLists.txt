@@ -20,6 +20,7 @@ set(VEILHOOK_TEST_SOURCES
     test_decoder_fuzz.cpp
     test_decoder_unsupported.cpp
     test_code_hook.cpp
+    test_codebuilder_fuzz.cpp
     test_error.cpp
     test_hardware_breakpoint.cpp
     test_hook.cpp
@@ -33,6 +34,7 @@ set(VEILHOOK_TEST_SOURCES
     test_relocation.cpp
     test_relocation_fuzz.cpp
     test_software_breakpoint.cpp
+    test_stage13_stress.cpp
     test_thread_coordination.cpp
     test_trampoline.cpp
     test_version.cpp
@@ -70,3 +72,27 @@ foreach (test_source IN LISTS VEILHOOK_TEST_SOURCES)
             ENVIRONMENT "PATH=${VEILHOOK_ASAN_RUNTIME_DIR};$ENV{PATH}")
     endif()
 endforeach()
+
+# Installed-consumer smoke test (Stage 13; ADR-0017): installs the current
+# build into a test-local prefix, configures and builds tests/consumer with
+# find_package(VeilHook CONFIG), and runs the executable. Runs for static and
+# shared builds so both install interfaces are exercised.
+add_test(NAME installed_consumer
+    COMMAND ${CMAKE_COMMAND}
+        "-DBUILD_DIR=${CMAKE_BINARY_DIR}"
+        "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
+        "-DPREFIX=${CMAKE_BINARY_DIR}/consumer-prefix"
+        "-DCONSUMER_BUILD=${CMAKE_BINARY_DIR}/consumer-build"
+        "-DGENERATOR=${CMAKE_GENERATOR}"
+        "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+        "-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}"
+        "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}"
+        "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+        "-DCMAKE_CXX_COMPILER_ID=${CMAKE_CXX_COMPILER_ID}"
+        "-DCMAKE_CXX_COMPILER_VERSION=${CMAKE_CXX_COMPILER_VERSION}"
+        "-DVEILHOOK_SHARED=${VEILHOOK_BUILD_SHARED}"
+        "-DASAN_RUNTIME_DIR=${VEILHOOK_ASAN_RUNTIME_DIR}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/consumer/run_consumer_test.cmake")
+# The driver prepends ASAN_RUNTIME_DIR only when it runs the consumer
+# executable, so the configure/build steps keep the normal tool PATH.
+set_tests_properties(installed_consumer PROPERTIES TIMEOUT 300)

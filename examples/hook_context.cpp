@@ -25,13 +25,14 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <expected>
 #include <memory>
+#include <print>
 #include <utility>
 
 #include "VeilHook/Hook.hpp"
 #include "VeilHook/VeilHook.hpp"
+#include "example_support.hpp"
 
 // Internal header (not public API), used only to obtain a memory backend for
 // creating the target page; see basic_hook.cpp.
@@ -96,26 +97,25 @@ auto MakeTargetPage(MemoryOperations& memory) -> Result<TargetPage>
 
 }  // namespace
 
-auto main() -> int
+auto RunExampleBody() -> int
 {
   auto memory = CreatePlatformMemoryOperations();
   if (memory == nullptr)
   {
-    std::printf("failed to create the platform memory backend\n");
+    std::println("failed to create the platform memory backend");
     return 1;
   }
 
   auto page = MakeTargetPage(*memory);
   if (!page)
   {
-    std::printf("failed to create target page: %s\n",
-                page.error().ToString().c_str());
+    std::println("failed to create target page: {}", page.error().ToString());
     return 1;
   }
   const std::uintptr_t target = page->address;
 
-  std::printf("original add(20, 22)                 -> %d\n",
-              CallAdd(target, 20, 22));
+  std::println("original add(20, 22)                 -> {}",
+               CallAdd(target, 20, 22));
 
   // The callback asks for the context as its last parameter. The library
   // builds the context from the owned bundle's control block and passes the
@@ -138,19 +138,19 @@ auto main() -> int
                    .build();
   if (!built)
   {
-    std::printf("build failed: %s\n", built.error().ToString().c_str());
+    std::println("build failed: {}", built.error().ToString());
     return 1;
   }
   const HookId id = *built;
 
   if (auto enabled = EnableHook(id); !enabled)
   {
-    std::printf("enable failed: %s\n", enabled.error().ToString().c_str());
+    std::println("enable failed: {}", enabled.error().ToString());
     return 1;
   }
 
-  std::printf("hooked add(20, 22) (via context)     -> %d\n",
-              CallAdd(target, 20, 22));
+  std::println("hooked add(20, 22) (via context)     -> {}",
+               CallAdd(target, 20, 22));
 
   // Recursion note: the callback above calls the trampoline, not the hooked
   // entry, so it does not re-enter itself. Calling the target address from
@@ -159,11 +159,13 @@ auto main() -> int
 
   if (auto removed = RemoveHook(id); !removed)
   {
-    std::printf("remove failed: %s\n", removed.error().ToString().c_str());
+    std::println("remove failed: {}", removed.error().ToString());
     return 1;
   }
 
-  std::printf("removed add(20, 22)                  -> %d\n",
-              CallAdd(target, 20, 22));
+  std::println("removed add(20, 22)                  -> {}",
+               CallAdd(target, 20, 22));
   return 0;
 }
+
+auto main() -> int { return veilhook_examples::RunExample(&RunExampleBody); }

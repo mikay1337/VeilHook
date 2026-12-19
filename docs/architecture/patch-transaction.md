@@ -1,14 +1,16 @@
 # VeilHook — Patch Transaction
 
-Status: **Implemented (Stage 4 prototype)**
-Owner approval: approved (2026-12-18); ADR-0005 / ADR-0006 are **Accepted**
+Status: **Implemented (Stage 4; carried through v1.0.0 release readiness)**
+Owner approval: Stage 4 approved (2026-12-18); ADR-0005 / ADR-0006 are
+**Accepted**. This document's v1.0.0 refresh is pending the Stage 13 release
+review.
 
-This document records the safety assumptions of the Stage 4 patch transaction
-and thread-coordination prototype, and the limitations that remain open for
-Stage 5 and beyond (PRD §7.4, §7.5, §12 Stage 4; ADR-0005, ADR-0006). It is the
-"written down and reviewed" assumptions deliverable of the Stage 4 acceptance
-criteria. The safety model itself lives in `safety-model.md`; this document is
-the mechanism.
+This document records the safety assumptions of the implementation and the
+limitations that remain (PRD §7.4, §7.5, §12 Stage 4; ADR-0005, ADR-0006). It
+was originally written down and reviewed for the Stage 4 acceptance criteria;
+Stages 5–11 built the hook and breakpoint registries on it without closing the
+documented coordinator gaps. The safety model itself lives in `safety-model.md`;
+this document is the mechanism.
 
 ## 1. The transaction
 
@@ -114,18 +116,35 @@ candidate Stage 5+ hardening item.
 - **No time bound.** Threads are held for the duration of the transaction;
   there is no watchdog or timeout. A hung coordinator backend hangs the
   transaction. Bounded-wait enforcement is a Stage 5+ candidate.
-- **Publication is a sink, not a registry.** Stage 4 has no hook registry;
-  the sink is the seam. Publish-after-verify ordering is tested, but nothing
-  consumes the published state yet.
-- **Hotpatch is rejected, never downgraded.** `PatchStrategy::HotPatch`
-  fails with `PatchLayoutNotHotpatchable` (501) until a later stage proves
-  the MSVC `/hotpatch` layout (ADR-0005 item 5).
+- **Hotpatch is rejected or gated, never downgraded.** The old Stage 7
+  patch-above layout was replaced by ADR-0013's PAGE_READWRITE + VEH page-trap
+  strategy, which remains internally gated: `PageTrapPatching` is not
+  advertised and `PatchKind::PageTrap` (also selected by the deprecated
+  `patch_with_hotpatch()` alias) fails explicitly. The only advertised patch
+  strategy is `InlineColdPatch`.
 
-## 4. What Stage 5 must add
+## 4. Later-stage resolution and remaining limits
 
-- The single-hook registry publication behind the sink, with in-flight
-  dispatch protection during `disable()` (ADR-0006 item 5).
-- A lifecycle decision for threads created during the window: second
-  snapshot pass, or the documented acceptance above.
-- Coordination time bounding / deadlock evidence against loader-held locks.
-- Atomicity evidence (or a documented torn-read window) for the commit.
+Implemented after Stage 4:
+
+- The single-hook and breakpoint registries publish through the sink after
+  verify, with in-flight dispatch counters and epoch/reclamation checks during
+  disable/remove (ADR-0008, ADR-0012, ADR-0010). Deferred removal is reported as
+  `ReclamationDeferred` and can be retried after drain.
+- Stage 13 stress and failure-injection tests exercise concurrent callers during
+  enable/disable/add/remove, active callbacks with deferred removal, thread exit
+  during coordination, closure lifetime, target modification between build and
+  enable, trampoline exhaustion, rollback failure injection, and pre-existing
+  unexpected target patches. These tests explicitly accept documented
+  coordination refusals and never retry indefinitely.
+
+Still open / deliberately not claimed:
+
+- No lifecycle policy closes the post-snapshot thread-creation race; the window
+  remains a stop-the-window rendezvous rather than a stop-the-world guarantee.
+- No coordination time bound or watchdog is added; loader-lock deadlock remains
+  a caller hazard and is documented.
+- The five-byte commit is still not atomic against an uncoordinated reader.
+- Caller-stack detection remains heuristic.
+- PRD §16 thread-coordination guarantees under concurrent thread creation
+  remain an open decision rather than silently resolved.

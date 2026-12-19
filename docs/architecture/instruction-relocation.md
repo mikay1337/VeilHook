@@ -1,11 +1,16 @@
 # VeilHook — Instruction Relocation
 
-Status: **Proposed** (Stage 0)
-Owner approval: pending
+Status: **Implemented** (Stage 3; ADR-0004 Accepted; carried through v1.0.0
+release readiness)
+Owner approval: Stage 3 implementation was recorded with hosted CI passing and
+roadmap owner sign-off still listed as pending; this v1.0.0 refresh is pending
+the Stage 13 release review.
 
 What it means to move x64 instructions out of their original location, and what
-the library refuses to do. Stage 3 implements this. The details below are the
-*constraints*, not an implementation plan.
+the library refuses to do. The details below are the implemented constraints
+and the exact failure boundaries; the byte-exact and execution tests live in
+`tests/test_relocation.cpp` and `tests/test_relocation_fuzz.cpp`, with the
+Stage 3 report recording the coverage.
 
 ## 1. Why relocation is needed
 
@@ -35,18 +40,22 @@ this stage exists to prevent.
 4. If the block cannot be relocated, fail (`RelocationUnsupportedPattern`) — do
    not copy raw bytes and hope.
 
-## 3. Relocation rules (proposed)
+## 3. Relocation rules
 
 - **Internal branches** (target inside the displaced block) are re-encoded to
   point at the corresponding location in the trampoline.
 - **External branches within range** are re-encoded with the same opcode and a
   recomputed displacement.
 - **Short branches that no longer reach** are widened to `rel32` (or to a
-  near-jump stub) — this changes length, so the trampoline must be laid out with
+  near-jump stub) — this changes length, so the trampoline is laid out with
   that in mind.
 - **RIP-relative operands** are recomputed against the trampoline's actual
   address. If the new displacement does not fit, fail rather than truncate.
-- **Anything else** is unsupported, explicitly.
+- **Anything else** is unsupported and fails with a structured relocation error
+  (`RelocationUnsupportedPattern`); raw bytes are never copied with a guess.
+  The supported instruction subset and the rejected patterns are exercised by
+  the Stage 3 and Stage 13 fuzz/unit suites, including pre-existing unexpected
+  target patches rejected during Safe build.
 
 ## 4. Continuation
 
@@ -75,7 +84,7 @@ Generated code is validated before it is published:
 Failure is `CodeValidationFailed`. No patch may be committed using unvalidated
 generated code.
 
-## 7. Explicit non-goals for the first implementation
+## 7. Explicit non-goals for v1.0.0
 
 - ARM/ARM64 relocation (separate architecture work).
 - Relocating instructions whose semantics depend on a prefix that changes length

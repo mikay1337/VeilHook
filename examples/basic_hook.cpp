@@ -38,13 +38,15 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <expected>
 #include <memory>
+#include <print>
+#include <string_view>
 #include <utility>
 
 #include "VeilHook/Hook.hpp"
 #include "VeilHook/VeilHook.hpp"
+#include "example_support.hpp"
 
 // The internal headers below are not part of the public API; they are only
 // used here to obtain a memory backend for creating the target page. A real
@@ -109,24 +111,23 @@ auto MakeTargetPage(MemoryOperations& memory) -> Result<TargetPage>
 }
 
 auto PrintStep(const char* label, int value) -> void
-{ std::printf("%-46s -> %d\n", label, value); }
+{ std::println("{:<46} -> {}", std::string_view(label), value); }
 
 }  // namespace
 
-auto main() -> int
+auto RunExampleBody() -> int
 {
   auto memory = CreatePlatformMemoryOperations();
   if (memory == nullptr)
   {
-    std::printf("failed to create the platform memory backend\n");
+    std::println("failed to create the platform memory backend");
     return 1;
   }
 
   auto page = MakeTargetPage(*memory);
   if (!page)
   {
-    std::printf("failed to create target page: %s\n",
-                page.error().ToString().c_str());
+    std::println("failed to create target page: {}", page.error().ToString());
     return 1;
   }
   const std::uintptr_t target = page->address;
@@ -147,7 +148,7 @@ auto main() -> int
                    .build();
   if (!built)
   {
-    std::printf("build failed: %s\n", built.error().ToString().c_str());
+    std::println("build failed: {}", built.error().ToString());
     return 1;
   }
   const HookId id = *built;
@@ -155,7 +156,7 @@ auto main() -> int
   // --- Enable: the patch transaction runs on this thread ------------------
   if (auto enabled = EnableHook(id); !enabled)
   {
-    std::printf("enable failed: %s\n", enabled.error().ToString().c_str());
+    std::println("enable failed: {}", enabled.error().ToString());
     return 1;
   }
   PrintStep("hooked add(1, 2) [capturing]", CallAdd(target, 1, 2));
@@ -166,8 +167,7 @@ auto main() -> int
   auto original = GetOriginal<AddFn>(id);
   if (!original)
   {
-    std::printf("GetOriginal failed: %s\n",
-                original.error().ToString().c_str());
+    std::println("GetOriginal failed: {}", original.error().ToString());
     return 1;
   }
   PrintStep("GetOriginal add(20, 22)", (*original)(20, 22));
@@ -176,14 +176,14 @@ auto main() -> int
   // Ownership and resources are retained; only dispatch stops.
   if (auto disabled = DisableHook(id); !disabled)
   {
-    std::printf("disable failed: %s\n", disabled.error().ToString().c_str());
+    std::println("disable failed: {}", disabled.error().ToString());
     return 1;
   }
   PrintStep("disabled add(1, 2)", CallAdd(target, 1, 2));
 
   if (auto enabled = EnableHook(id); !enabled)
   {
-    std::printf("enable failed: %s\n", enabled.error().ToString().c_str());
+    std::println("enable failed: {}", enabled.error().ToString());
     return 1;
   }
   PrintStep("re-enabled add(40, 2)", CallAdd(target, 40, 2));
@@ -194,12 +194,14 @@ auto main() -> int
   // program, retry RemoveHook after in-flight calls drain.
   if (auto removed = RemoveHook(id); !removed)
   {
-    std::printf("remove failed: %s\n", removed.error().ToString().c_str());
+    std::println("remove failed: {}", removed.error().ToString());
     return 1;
   }
   PrintStep("removed add(20, 22)", CallAdd(target, 20, 22));
 
-  std::printf("\nDone. HookId was the target address 0x%llx (0 is invalid).\n",
-              static_cast<unsigned long long>(id));
+  std::println("\nDone. HookId was the target address {:#x} (0 is invalid).",
+               static_cast<unsigned long long>(id));
   return 0;
 }
+
+auto main() -> int { return veilhook_examples::RunExample(&RunExampleBody); }

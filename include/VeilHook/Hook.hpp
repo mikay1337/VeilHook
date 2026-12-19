@@ -1100,7 +1100,7 @@ class TypedHookBuilder
 
     auto storage = std::make_unique<StoredCallback>(
         std::forward<Callback>(hook_target.CallbackRef()));
-    code_callback_storage_ = storage.release();
+    code_callback_storage_ = static_cast<void*>(storage.release());
     destroy_code_callback_storage_ = [](void* pointer) noexcept -> void
     { delete static_cast<StoredCallback*>(pointer); };
     // A throwing code callback fails the build (registry translates the

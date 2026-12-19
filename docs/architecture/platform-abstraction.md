@@ -1,7 +1,8 @@
 # VeilHook — Platform Abstraction
 
-Status: **Proposed** (Stage 2)
-Owner approval: pending
+Status: **Current for v1.0.0 release readiness** (Stages 0–13 implemented;
+Stage 13 release-readiness review pending)
+Owner approval of this revision: pending with the Stage 13 release review
 
 How VeilHook separates "what the OS and CPU can do" from "what the library does
 with it". This is the contract every backend implements and every upper layer
@@ -24,19 +25,18 @@ two, resolved by `detail::DetectAbi()`; a pairing with no defined ABI is
 
 ## 2. Backend interfaces
 
-Each of these becomes an internal interface in the stage shown. Stage 1 ships
-`MemoryOperations` internally under `src/memory/` and Stage 2 ships
-`InstructionDecoder` internally under `src/instruction/decoder/` (neither is an
-installed public header); the remaining interfaces are still planned.
+These internal interfaces live under `src/` and are not installed public
+headers. Implemented interfaces on the supported Windows x64 configuration:
 
 | Interface | Stage | Responsibility | Must not |
 |---|---|---|---|
 | `MemoryOperations` | 1 (implemented) | query, read/write, protect/restore, allocate, near-allocate, flush, release | know about hooks or decoders |
 | `InstructionDecoder` | 2 (implemented) | decode, classify, report operand metadata | change page protection; expose Zydis types |
-| `CodeEmitter` | 3, 8 | emit instructions for a target | write to target memory |
-| `ThreadCoordinator` | 4 | enumerate, suspend/resume, quiesce | decide patch strategy |
-| `ExceptionBackend` | 10 | trap handling for breakpoints | swallow unrelated exceptions |
-| `RegisterContext` | 9 | saved CPU state | alias live registers silently |
+| relocation/trampoline emission | 3 (implemented) | relocate displaced instructions, emit validated trampolines/continuations | write to target memory |
+| `ThreadCoordinator` | 4 (implemented) | enumerate, suspend/resume, quiesce or refuse | decide patch strategy |
+| `CodeBuilder` / generated-code validation | 8 (implemented) | AsmJit-backed emission and two-pass validation | write to target memory |
+| `RegisterContext` saved-context hooks | 9 (implemented) | save/restore CPU state and invoke typed callback views | alias live registers silently |
+| `ExceptionBackend` (process VEH) | 10–11 (implemented) | claim owned software/hardware trap events | swallow unrelated exceptions |
 
 `InstructionSet` (ADR-0011 §1) identifies the ISA/execution mode; it is not the
 decoder interface (`InstructionDecoder`, ADR-0004 §A). `MemoryOperations` owns
@@ -52,39 +52,57 @@ A backend reports what it actually implements:
 auto Capabilities() noexcept -> Capability;   // bitmask
 ```
 
-- Stage 0 returned `Capability::None`. Stage 1 returned the five implemented
-  memory capabilities (`QueryMemory`, `ChangeProtection`,
-  `ExecutableAllocation`, `NearAllocation`, `FlushInstructionCache`) on the
-  supported Windows x64 configuration. Stage 2 adds `InstructionDecoding` on
-  the same supported configuration (`InstructionRelocation` is still absent),
-  and returns `Capability::None` on opt-in unsupported configurations.
-- Capability bits are grouped (memory 0–7, instructions 8–15, patching 16–23,
-  interception 24–31, 32–63 reserved) so a new feature lands inside its group
-  without renumbering.
-- A caller must be able to trust the answer. Advertising a capability that is not
-  implemented is a defect, not a shortcut.
-- `IsSupportedBuildConfiguration()` reports whether *this build* is a fully
-  supported configuration. It is not a promise that every capability is present.
+Supported Windows x64 configuration advertises exactly:
+
+- Memory: `QueryMemory`, `ChangeProtection`, `ExecutableAllocation`,
+  `NearAllocation`, `FlushInstructionCache`.
+- Instructions: `InstructionDecoding`, `InstructionRelocation`.
+- Patching: `InlineColdPatch`, `ThreadCoordination`.
+- Interception: `FunctionHook`, `GeneratedCode`, `RegisterContext`,
+  `SoftwareBreakpoint`, `HardwareBreakpoint`.
+
+Not advertised on any configuration today:
+
+- `PageTrapPatching` — ADR-0013's internal PAGE_READWRITE + VEH machinery is
+  gated; the capability bit remains absent until its residual gaps are closed.
+  `patch_with_page_trap()` and the deprecated `patch_with_hotpatch()` alias
+  fail explicitly and never fall back to coldpatch.
+- `InlineHotPatch` — deprecated alias with value `0`; the old patch-above
+  layout is not supported.
+- `MidHook` — true mid-function instruction-site hooks; entry-boundary
+  register hooks are covered by `RegisterContext` (ADR-0016).
+
+On opt-in unsupported configurations (`VEILHOOK_ALLOW_UNSUPPORTED_PLATFORM=ON`)
+the mask is `Capability::None` and explicit unsupported backends fail with
+`UnsupportedCapability`/`UnsupportedArchitecture`.
+
+Capability bits are grouped (memory 0–7, instructions 8–15, patching 16–23,
+interception 24–31, 32–63 reserved) so a new feature lands inside its group
+without renumbering. A caller must be able to trust the answer: advertising a
+capability that is not implemented is a defect, not a shortcut.
+`IsSupportedBuildConfiguration()` reports whether *this build* is a fully
+supported configuration; it is not a promise that every capability is present.
 
 ## 4. Failure, not placeholder
 
 The rule that shapes the whole layer (PRD §10.3): unsupported functionality
-returns a capability error. It never compiles into a stub that appears to work.
+returns a capability/configuration error. It never compiles into a stub that
+appears to work.
 
 Concretely:
 
-- No `MemoryOperations` implementation on a platform means `QueryMemory` is
-  absent from the capability mask and memory calls fail with
-  `UnsupportedCapability`. Stage 1 provides the explicit
-  `UnsupportedMemoryOperations` backend for opt-in unsupported configurations.
+- No `MemoryOperations` implementation on a platform means the memory bits are
+  absent and memory calls fail with `UnsupportedCapability`; opt-in unsupported
+  configurations use `UnsupportedMemoryOperations`.
 - No decoder backend on a configuration means `InstructionDecoding` is absent
-  and the decoder factory returns the explicit `UnsupportedInstructionDecoder`
-  whose operations fail with `UnsupportedCapability`.
-- No ARM64 backend means ARM64 code cannot reach an x64 decoder; the decoder
-  interface is selected per instruction set, and requesting an instruction set
-  with no backend (`X86`, `Arm64`, `Arm32`, `Unknown`) fails with
-  `UnsupportedArchitecture` (201) or `UnsupportedCapability` (202) rather than
-  routing to the x64 decoder.
+  and the decoder factory returns `UnsupportedInstructionDecoder`.
+- No ARM64 backend means ARM64 code cannot reach an x64 decoder; requesting an
+  instruction set with no backend fails with `UnsupportedArchitecture` (201) or
+  `UnsupportedCapability` (202) rather than routing to the x64 decoder.
+- Unsupported platform builds use explicit stubs for relocation, thread
+  coordination, software breakpoints, and hardware breakpoints; the stub
+  factories/registration paths return structured errors and no capability bit
+  is advertised.
 
 ## 5. Compile-time versus configure-time gating
 
@@ -94,8 +112,9 @@ VeilHook gates in two places, deliberately:
    anything other than Windows x64 unless `VEILHOOK_ALLOW_UNSUPPORTED_PLATFORM=ON`
    is set. This catches the common mistake early and loudly.
 2. **Compile time** (`detail::DetectPlatform()` etc.): the detected target is a
-   `constexpr` value, so platform-specific code is selected by `if constexpr` and
-   an impossible combination fails to compile instead of failing at runtime.
+   `constexpr` value, so platform-specific code is selected by `if constexpr`
+   and an impossible combination fails to compile instead of failing at
+   runtime.
 
 Both are needed: configure-time gating protects users, compile-time detection
 protects the code from a mis-set configure option.
@@ -113,28 +132,22 @@ A new target is complete only when all of the following exist together:
 API compatibility alone is not support. That is why the gate is a hard error
 rather than a warning.
 
-## 7. Stage 1 status
+## 7. Implementation status (v1.0.0)
 
-Implemented: the Stage 0 enums, `Abi` resolution, capability bitmask,
-compile-time detection and configure gate; plus the internal Stage 1 memory
-layer (`MemoryOperations`, `ProtectionGuard`, `Allocation`, the Win32 x64
-backend, and the explicit `UnsupportedMemoryOperations` fallback). Capability
-reporting advertises the five memory bits only on the supported configuration.
-
-## 8. Stage 2 status
-
-Implemented: the internal Stage 2 instruction layer under
-`src/instruction/decoder/`: the architecture-independent `InstructionDecoder`
-interface and project-owned metadata vocabulary, the Zydis-backed x64 backend
-(`src/platform/windows/x64/ZydisDecoder.cpp`, the only file including Zydis
-headers), bounded decoding, branch and RIP-relative classification, instruction
-boundary analysis, explicit unsupported-instruction classification, and the
-explicit `UnsupportedInstructionDecoder` fallback. `platform::Capabilities()`
-advertises the five memory bits and `InstructionDecoding` only on the supported
-configuration. Zydis 4.1.1 and Zycore 1.5.1 are resolved by CMake from a
-validated local source or pinned SHA-256 verified FetchContent archives, built
-as static targets, and linked privately.
-
-Not implemented: the remaining interfaces in §2 (`CodeEmitter`,
-`ThreadCoordinator`, `ExceptionBackend`, `RegisterContext`), relocation and
-trampolines, and any hooking/patching layer.
+- **Stage 0:** enums, `Abi` resolution, capability bitmask, compile-time
+  detection, configure gate, error/version foundation.
+- **Stage 1:** Win32 x64 memory backend and `UnsupportedMemoryOperations`.
+- **Stage 2:** Zydis-backed x64 decoder, project-owned metadata, bounded decode,
+  branch/RIP-relative classification, explicit unsupported classification.
+  Zydis 4.1.1 / Zycore 1.5.1 are resolved locally or by pinned SHA-256
+  FetchContent archives, built statically, and linked privately.
+- **Stage 3–4:** relocation/trampoline construction, patch transactions and
+  Windows x64 thread coordination.
+- **Stage 5–8:** coldpatch function hooks, capturing/`HookContext` dispatch,
+  gated page-trap strategy, AsmJit `CodeBuilder` generated-code hooks and
+  validation.
+- **Stage 9–11:** entry-boundary register-context hooks, software breakpoints
+  through a process VEH, and per-thread hardware breakpoints (`CurrentThread`
+  only).
+- **Stage 12:** withdrawn; no foreign-hook adapter surfaces.
+- **Stage 13:** hardening/docs/packaging; no new backend capability was added.

@@ -67,18 +67,143 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }}
 
       - name: Test
-        run: ctest --preset ${{ matrix.preset }}
+        id: test
+        # CTest resolves --output-junit relative to the preset binary directory
+        # (out/build/<preset>), so the path below lands in out/build/<preset>/Testing
+        # where the metadata step and artifact upload expect it.
+        run: ctest --preset ${{ matrix.preset }} --output-junit Testing/junit-${{ matrix.name }}.xml
 
       - name: Install
         run: cmake --install out/build/${{ matrix.preset }} --prefix out/install/${{ matrix.preset }}
 
-      - name: Upload test results
+      # PRD §12 Stage 13 / §13.4: report-only bounded benchmark smoke on the
+      # Release preset. The report itself records hardware/toolchain/build
+      # metadata; no threshold is enforced.
+      - name: Benchmark smoke (Release)
+        if: matrix.preset == 'msvc-x64-release'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out/benchmark | Out-Null
+          out/build/msvc-x64-release/bin/veilhook_benchmarks.exe `
+            --iterations 50000 --warmup 5000 --samples 5 `
+            --json out/benchmark/veilhook-benchmark-release.json `
+            --text out/benchmark/veilhook-benchmark-release.txt
+
+      # Package both static and shared Release builds. The archive name records
+      # version, platform, architecture, library kind and build type.
+      - name: Package (CPack ZIP)
+        if: matrix.preset == 'msvc-x64-release' || matrix.preset == 'msvc-x64-shared'
+        shell: pwsh
+        run: |
+          cpack --config out/build/${{ matrix.preset }}/CPackConfig.cmake
+
+      # Machine-readable build/test evidence attached to every CI leg so a
+      # downloaded artifact identifies compiler, OS, architecture, build type
+      # and test results without reading the logs.
+      - name: Generate CI metadata
+        if: always()
+        shell: pwsh
+        run: |
+          $preset = '${{ matrix.preset }}'
+          $name = '${{ matrix.name }}'
+          $buildDir = "out/build/$preset"
+          $cache = Get-Content "$buildDir/CMakeCache.txt"
+          $compilerPath = (($cache | Select-String '^CMAKE_CXX_COMPILER:FILEPATH=' |
+            Select-Object -First 1).Line -split '=', 2)[1]
+          $buildType = (($cache | Select-String '^CMAKE_BUILD_TYPE:STRING=' |
+            Select-Object -First 1).Line -split '=', 2)[1]
+          $PSNativeCommandUseErrorActionPreference = $false
+          if ($compilerPath -match 'clang-cl') {
+            $compilerBanner = (& $compilerPath --version 2>&1 | Out-String).Trim()
+          } else {
+            $compilerBanner = (& $compilerPath 2>&1 | Out-String).Trim()
+          }
+          $compilerVersion = ($compilerBanner -split "`r?`n" |
+            Where-Object { $_ -match 'Version|clang version' } |
+            Select-Object -First 1)
+          if (-not $compilerVersion) { $compilerVersion = $compilerBanner }
+
+          $osKey = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+          $junitPath = "$buildDir/Testing/junit-$name.xml"
+          $testSummary = [ordered]@{
+            outcome = '${{ steps.test.outcome }}'
+            total = $null
+            failures = $null
+            errors = $null
+            skipped = $null
+            junit = $junitPath
+          }
+          if (Test-Path $junitPath) {
+            [xml]$junit = Get-Content $junitPath
+            $suites = @($junit.SelectNodes('//testsuite'))
+            if ($suites.Count -gt 0) {
+              $testSummary.total = ($suites | ForEach-Object { [int]$_.GetAttribute('tests') } | Measure-Object -Sum).Sum
+              $testSummary.failures = ($suites | ForEach-Object { [int]$_.GetAttribute('failures') } | Measure-Object -Sum).Sum
+              $testSummary.errors = ($suites | ForEach-Object { [int]$_.GetAttribute('errors') } | Measure-Object -Sum).Sum
+              $testSummary.skipped = ($suites | ForEach-Object { [int]$_.GetAttribute('skipped') } | Measure-Object -Sum).Sum
+            }
+          }
+
+          $metadata = [ordered]@{
+            schema = 'veilhook-ci-v1'
+            workflow = '${{ github.workflow }}'
+            run_id = '${{ github.run_id }}'
+            run_attempt = '${{ github.run_attempt }}'
+            repository = '${{ github.repository }}'
+            commit = '${{ github.sha }}'
+            ref = '${{ github.ref }}'
+            job = '${{ matrix.name }}'
+            preset = $preset
+            os = [ordered]@{
+              product = $osKey.ProductName
+              version = $osKey.DisplayVersion
+              build = $osKey.CurrentBuildNumber
+              architecture = $env:PROCESSOR_ARCHITECTURE
+              runner_image = '${{ runner.os }}'
+            }
+            compiler = [ordered]@{
+              path = $compilerPath
+              version = $compilerVersion
+              banner = $compilerBanner
+            }
+            build = [ordered]@{
+              type = $buildType
+              generator = (($cache | Select-String '^CMAKE_GENERATOR:INTERNAL=' |
+                Select-Object -First 1).Line -split '=', 2)[1]
+              library_kind = $(if ($preset -eq 'msvc-x64-shared') { 'shared' } else { 'static' })
+              asan = $(if ($preset -eq 'msvc-x64-asan') { $true } else { $false })
+            }
+            tests = $testSummary
+          }
+          New-Item -ItemType Directory -Force -Path out/metadata | Out-Null
+          $metadata | ConvertTo-Json -Depth 8 |
+            Set-Content -Encoding utf8 "out/metadata/ci-$name.json"
+
+      - name: Upload CI evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results-${{ matrix.name }}
-          path: out/build/${{ matrix.preset }}/Testing/**
+          name: ci-evidence-${{ matrix.name }}
+          path: |
+            out/build/${{ matrix.preset }}/Testing/**
+            out/metadata/ci-${{ matrix.name }}.json
           if-no-files-found: ignore
+
+      - name: Upload benchmark report (Release)
+        if: matrix.preset == 'msvc-x64-release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-${{ matrix.name }}
+          path: out/benchmark/veilhook-benchmark-release.*
+          if-no-files-found: error
+
+      - name: Upload packages
+        if: matrix.preset == 'msvc-x64-release' || matrix.preset == 'msvc-x64-shared'
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.name }}
+          path: out/build/${{ matrix.preset }}/package/*.zip
+          if-no-files-found: error
 
   gate:
     name: unsupported configurations are rejected
@@ -193,7 +318,7 @@ jobs:
       - name: Check formatting
         shell: pwsh
         run: |
-          $files = Get-ChildItem -Recurse -File -Path include,src,tests,cmake `
+          $files = Get-ChildItem -Recurse -File -Path include,src,tests,examples,benchmarks,cmake `
             -Include *.cpp,*.hpp,*.json | ForEach-Object { $_.FullName }
           $files += Get-Item CMakePresets.json | ForEach-Object { $_.FullName }
           clang-format --style=file --dry-run --Werror $files
@@ -259,10 +384,10 @@ jobs:
           # a header guard we do not control.
           $tidyArgs = @(
             '--extra-arg=-Wno-unused-command-line-argument'
-            '-header-filter=.*[\\/](include|src|tests)[\\/].*'
+            '-header-filter=.*[\\/](include|src|tests|examples|benchmarks)[\\/].*'
           )
 
-          $debugFiles = Get-ChildItem -Recurse -File -Path src,tests `
+          $debugFiles = Get-ChildItem -Recurse -File -Path src,tests,examples,benchmarks `
             -Include *.cpp |
             Where-Object { $_.Name -ne 'test_export.cpp' } |
             ForEach-Object { $_.FullName }

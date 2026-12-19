@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.28 FATAL_ERROR)
 #==============================================================================
 project(
     VeilHook
-    VERSION 0.1.0
+    VERSION 1.0.0
     DESCRIPTION "Modern C++23 in-process hooking library"
     LANGUAGES CXX
 )
@@ -44,6 +44,14 @@ configure_file(
 #==============================================================================
 option(VEILHOOK_BUILD_TESTS
     "Build the VeilHook test suite"
+    ${VEILHOOK_IS_TOP_LEVEL})
+
+option(VEILHOOK_BUILD_EXAMPLES
+    "Build the VeilHook examples (supported configuration only)"
+    ${VEILHOOK_IS_TOP_LEVEL})
+
+option(VEILHOOK_BUILD_BENCHMARKS
+    "Build the VeilHook benchmark executable (supported configuration only)"
     ${VEILHOOK_IS_TOP_LEVEL})
 
 option(VEILHOOK_BUILD_SHARED
@@ -229,6 +237,21 @@ include(cmake/header-checks.cmake)
 if (VEILHOOK_BUILD_TESTS)
     enable_testing()
     include(cmake/snitch.cmake)
+endif()
+
+if (VEILHOOK_BUILD_EXAMPLES AND VEILHOOK_SUPPORTED_CONFIGURATION)
+    add_subdirectory(examples)
+elseif (VEILHOOK_BUILD_EXAMPLES)
+    message(STATUS "examples          : disabled (unsupported configuration)")
+endif()
+
+if (VEILHOOK_BUILD_BENCHMARKS AND VEILHOOK_SUPPORTED_CONFIGURATION)
+    add_subdirectory(benchmarks)
+elseif (VEILHOOK_BUILD_BENCHMARKS)
+    message(STATUS "benchmarks        : disabled (unsupported configuration)")
+endif()
+
+if (VEILHOOK_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
 
@@ -267,8 +290,19 @@ install(FILES
     "${CMAKE_CURRENT_BINARY_DIR}/VeilHookConfigVersion.cmake"
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/VeilHook)
 
+# License, notices, README and Markdown documentation ship with the install
+# tree and therefore with CPack archives (ADR-0017 §2.1-§2.2).
+install(FILES
+    "${PROJECT_SOURCE_DIR}/LICENSE"
+    "${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md"
+    "${PROJECT_SOURCE_DIR}/README.md"
+    DESTINATION "${CMAKE_INSTALL_DOCDIR}")
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/docs/"
+    DESTINATION "${CMAKE_INSTALL_DOCDIR}"
+    FILES_MATCHING PATTERN "*.md")
+
 #==============================================================================
-# Stage summary
+# Stage summary and packaging
 #==============================================================================
 if (VEILHOOK_BUILD_SHARED)
     set(VEILHOOK_LIBRARY_KIND "shared")
@@ -276,14 +310,36 @@ else()
     set(VEILHOOK_LIBRARY_KIND "static")
 endif()
 
+if (VEILHOOK_IS_TOP_LEVEL)
+    set(_veilhook_package_build_type "${CMAKE_BUILD_TYPE}")
+    if (_veilhook_package_build_type STREQUAL "")
+        set(_veilhook_package_build_type "unspecified")
+    endif()
+    string(TOLOWER "${_veilhook_package_build_type}" _veilhook_package_build_type)
+
+    set(CPACK_PACKAGE_NAME "VeilHook")
+    set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+    set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
+        "Modern C++23 in-process hooking library (Windows x64)")
+    set(CPACK_PACKAGE_VENDOR "VeilHook")
+    set(CPACK_RESOURCE_FILE_LICENSE "${PROJECT_SOURCE_DIR}/LICENSE")
+    set(CPACK_PACKAGE_FILE_NAME
+        "VeilHook-${PROJECT_VERSION}-windows-x64-${VEILHOOK_LIBRARY_KIND}-${_veilhook_package_build_type}")
+    set(CPACK_PACKAGE_DIRECTORY "${CMAKE_BINARY_DIR}/package")
+    set(CPACK_GENERATOR "ZIP")
+    include(CPack)
+endif()
+
 message(STATUS "")
-message(STATUS "VeilHook ${PROJECT_VERSION} -- Stage 0 foundation")
+message(STATUS "VeilHook ${PROJECT_VERSION} -- Windows x64 release")
 message(STATUS "  compiler          : ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
 message(STATUS "  system / arch     : ${CMAKE_SYSTEM_NAME} / ${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}")
 message(STATUS "  veiled target     : ${VEILHOOK_PLATFORM} / ${VEILHOOK_ARCH}")
 message(STATUS "  fully supported   : ${VEILHOOK_SUPPORTED_CONFIGURATION}")
 message(STATUS "  library kind      : ${VEILHOOK_LIBRARY_KIND}")
 message(STATUS "  tests             : ${VEILHOOK_BUILD_TESTS}")
+message(STATUS "  examples          : ${VEILHOOK_BUILD_EXAMPLES}")
+message(STATUS "  benchmarks        : ${VEILHOOK_BUILD_BENCHMARKS}")
 message(STATUS "  warnings as errors: ${VEILHOOK_WARNINGS_AS_ERRORS}")
 message(STATUS "  asan              : ${VEILHOOK_ENABLE_ASAN}")
 message(STATUS "")

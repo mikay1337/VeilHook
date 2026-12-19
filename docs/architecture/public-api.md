@@ -1,101 +1,230 @@
-# VeilHook — Public API Contract (Stage 0)
+# VeilHook — Public API Contract (v1.0.0)
 
-Status: Proposed
-Applies to: `0.1.0`
+Status: **Current for v1.0.0 release readiness** (Stages 0–13;
+Stage 13 release-readiness report pending owner review)
+Applies to: `1.0.0` (Windows x64, MSVC ABI — MSVC and clang-cl)
 
-This document records what the Stage 0 public surface guarantees, and in
-particular what it does **not** guarantee yet. Later stages add to it; they do
-not silently change what is written here.
+This document records the public surface shipped by the Windows x64 v1.0.0
+release candidate, what it guarantees, and what it explicitly does **not**
+provide. Later releases add to it; they do not silently change what is written
+here. The PRD (`docs/PRD.md`) remains the product-level source of truth.
 
 ## 1. Header set
 
-Stage 0 ships five curated public headers:
+VeilHook ships nine curated public headers plus one generated configuration
+header:
 
 | Header | Contents |
 |---|---|
-| `VeilHook/VeilHook.hpp` | Umbrella. Includes only the headers below. |
-| `VeilHook/Error.hpp` | `Error`, `ErrorCode`, `ErrorCategory`, `Result<T>`. |
+| `VeilHook/VeilHook.hpp` | Umbrella. Includes only the curated headers below. |
+| `VeilHook/Error.hpp` | `Error`, `ErrorCode`, `ErrorCategory`, `Result<T>`, `Ok()`, `Fail()`, `Name()`, `CategoryOf()`. |
 | `VeilHook/Export.hpp` | `VEILHOOK_API`, `VEILHOOK_NODISCARD`. |
-| `VeilHook/Platform.hpp` | `Platform`, `Architecture`, `Abi`, `Capability`, queries. |
-| `VeilHook/Version.hpp` | `Version`, `RuntimeVersion()`, compatibility check. |
-Plus one generated header, `VeilHook/Config.hpp`, which reports the
-configuration that was actually built. It is installed alongside the others.
+| `VeilHook/Platform.hpp` | `Platform`, `Architecture`, `Abi`, `Capability`, detection, capability queries and names. |
+| `VeilHook/Version.hpp` | `Version`, `CompiledVersion()`, `RuntimeVersion()`, `CheckVersionCompatibility()`. |
+| `VeilHook/Hook.hpp` | `HookBuilder`, `CreateFunctionHook`, `CreateCodeHook`, `CreateRegisterHook`, `HookContext<Fn>`, `GetOriginal<Fn>`, `HookId`, lifecycle and batch functions, safety/trigger enums. |
+| `VeilHook/CodeBuilder.hpp` | `CodeBuilder` (derives from `asmjit::x86::Assembler`), `CodeBuilderContext`, `CodeHookTarget`, `CodeHookContinuation`. |
+| `VeilHook/RegisterContext.hpp` | `X64SavedContext`, GPR/flags/XMM proxies (`Reg`, `RegMutable`, `RegRax`…, `Flags`, `Xmm`), `CpuContextView`, `RegisterHookTarget`. |
+| `VeilHook/Breakpoint.hpp` | `BreakpointId`, `BreakpointBuilder`, `EnableBreakpoint`/`DisableBreakpoint`/`RemoveBreakpoint`, software/hardware selectors. |
+| `VeilHook/Config.hpp` (generated) | Build version/configuration macros used by `Version.hpp` and the package. Installed alongside the headers. |
 
-Every header above is compiled standalone by the build (see
-`cmake/header-checks.cmake`), so a header that stops being self-contained
-breaks the default build.
+Every public header is compiled standalone by `cmake/header-checks.cmake`, so a
+header that stops being self-contained breaks the default build. Internal
+headers under `src/` are not installed and are not part of the public API,
+even where an in-tree test or example includes them for a self-contained
+target page.
 
-## 2. Guarantees
+## 2. Public surface by area
 
-1. **Self-contained headers.** Each public header can be the first include of a
-   translation unit.
-2. **No exceptions from the public surface.** Every operation is `noexcept` or
-   returns `Result<T>`. Stage 0 has no throwing public function.
-3. **Stable codes.** `ErrorCode` numeric values are part of the contract. New
-   codes are appended inside their group; existing values are never reused.
-4. **Explicit capability reporting.** `platform::Capabilities()` describes what
-   the compiled backend can do. A caller that checks a capability before using
-   a feature will never be surprised by a stub.
-5. **Revision 2026-12-18 (owner-approved, pre-1.0).** The former
-   interoperability capability bits 40–41 and error codes 700–703 were removed
-   with their feature. Those numeric positions (and error category 7) remain
-   reserved and must not be reused.
-5. **Honest platform gate.** Configuring for anything other than Windows x64
-   fails with a message, rather than producing a build that looks supported.
+### 2.1 Error model and results
 
-## 3. Thread safety
+- `ErrorCode` numeric values and groups are part of the contract. New codes are
+  appended within their group; existing values are never reused. Removed
+  interoperability codes (700–703) and category 7 remain reserved.
+- `Error` is a small value type carrying `ErrorCode`, an optional
+  `std::string_view` message, and an optional 32-bit platform error code.
+  `IsIndeterminate()` distinguishes `RollbackFailed`/`TargetStateIndeterminate`
+  from ordinary failures.
+- `Result<T>` is `std::expected<T, Error>`. Fallible library operations return
+  `Result<T>` rather than a bare `bool`; structured error codes are available
+  without parsing text.
 
-Stage 0 has no shared mutable state:
+### 2.2 Platform and capabilities
 
-- `Name()`, `CategoryOf()`, `RuntimeVersion()`, `platform::*` are pure functions.
-- `Error`, `Version`, `Capability` are value types, safe to copy across threads.
-- `Version::ToString()` and `Error::ToString()` return owning `std::string`
-  values, so there is no shared formatting buffer and no lifetime coupling
-  between calls.
+- `Platform`, `Architecture`, and `Abi` are independent concepts:
+  `platform::Current()`, `platform::CurrentArchitecture()`,
+  `platform::CurrentAbi()`, and `platform::IsSupportedBuildConfiguration()`.
+- `platform::Capabilities()` reports the backend compiled into this build.
+  A caller that checks a capability before using a feature never receives a
+  placeholder implementation.
+- Opt-in unsupported configurations report `Capability::None`; their memory,
+  decoder, relocation, thread-coordination, breakpoint and hook backends fail
+  with structured capability/configuration errors.
 
-## 4. Known limitations
+### 2.3 Hooks (`Hook.hpp`)
 
-- `Error` stores its message as a `std::string_view`. It does not own the text,
-  so the source string literal must outlive the error. This is intentional: it
-  keeps `Error` trivially copyable and allocation-free. A future stage may add an
-  owning variant for dynamically generated messages.
-- `Version::ToString()` and `Error::ToString()` allocate. They are diagnostic
-  helpers, not hot-path API.
-- No hooking API exists. Referencing `VeilHook::Hook` etc. is a compile error,
-  which is the intended behaviour for Stage 0.
+- `HookBuilder` is Safe by default. Selectors configure `.patch_with_cold()`,
+  `.jump_with_inline()`, `.source(...)` (typed function pointer/reference or
+  raw address with an explicit signature type), `.target(...)`, and optional
+  `.unsafe()`. The builder is move-only.
+- `CreateFunctionHook(callable)` accepts function pointers, non-capturing
+  callables, capturing lambdas/closures (including move-only capturing
+  callables owned by the hook), and `HookContext<Fn>` callbacks. Signature
+  compatibility is checked at compile time for typed sources. Owning dispatch
+  supports arithmetic, enum and pointer arguments/returns and at most 12
+  arguments.
+- `CreateCodeHook(callback)` accepts a `void(CodeBuilder&)` emitter. The
+  callback is invoked during two-pass emission; a throw fails the build without
+  unwinding into generated code. Safe mode validates terminal flow, stack
+  balance, callee-saved register discipline and other ABI/clobber rules;
+  `.unsafe()` skips ABI/clobber rules while keeping structural checks.
+- `CreateRegisterHook(callback)` accepts a callback over typed saved-context
+  views. Const parameters give a read-only callback; non-const parameters give
+  a mutable callback. `rsp`/`rip` remain read-only.
+- `HookId` is the target address as `std::uintptr_t`; `0` is invalid. There is
+  no handle and no destructor-based cleanup. `build()` returns
+  `Result<HookId>`, validates and reserves without patching the target.
+  `EnableHook`, `DisableHook`, `RemoveHook`, `EnableAll`, and `DisableAll`
+  manage the runtime-instance hook table. `EnableAll`/`DisableAll` run in
+  ascending `HookId` order, skip hooks already in the requested state, keep
+  prior successes, return the first error, and stop immediately on an
+  indeterminate outcome; batches are not atomic.
+- `GetOriginal<Fn>(id)` returns a checked non-owning trampoline view and is
+  callable while the hook is prepared, enabled, or disabled. `HookContext<Fn>`
+  is a borrowed dispatch view valid only inside its callback; `call_original()`
+  invokes the relocated original and continuation.
+- Lifecycle error mapping: `0` or quarantined → `HookInvalid`; unknown →
+  `HookNotFound`; already-enabled single → `HookAlreadyEnabled`; not-enabled
+  single → `HookNotEnabled`. Removal that cannot prove in-flight drain reports
+  `ReclamationDeferred` and retains ownership until a later retry.
 
-## 5. What Stage 0 is not
+### 2.4 Generated code (`CodeBuilder.hpp`)
 
-Stage 0 is not a hooking library. It is the foundation the hooking library is
-built on: build configuration, error model, platform model, capability
-reporting, test harness, and CI. No acceptance criterion for a hook feature may
-be satisfied by a Stage 0 build.
+- `CodeBuilder` is a public, non-copyable, non-movable AsmJit x86 assembler
+  facade. AsmJit is therefore a public installed dependency (see
+  `THIRD_PARTY_NOTICES.md`).
+- Helpers expose `emit_relocated_code()`, `emit_call_original()`,
+  `emit_jmp_to_original()`, `emit_jmp_absolute(address)`, `error()`,
+  `relocated_emitted()`, and `current_offset()`. The registry runs final
+  validation before publication; unvalidated code is never committed.
 
-## 6. Stage 5 hooking surface (implemented, local)
+### 2.5 Register context (`RegisterContext.hpp`)
 
-The owner-selected Stage 5 surface (PRD §6.7, 2026-12-18) uses a MinHook-style
-raw-address `HookId` (`std::uintptr_t`, target address, `0` invalid) and free
-functions: `EnableHook(id)`, `DisableHook(id)`, `RemoveHook(id)`,
-`EnableAll()`, `DisableAll()`, and `GetOriginal<Fn>(id)`. There is no hook
-handle and no destructor-based cleanup. This section was "planned (not
-implemented)" through Stage 4; the implementation landed in Stage 5
-(`include/VeilHook/Hook.hpp`, `src/hook/HookRegistry.*`) and is tracked in
-[`docs/implementation/roadmap.md`](../implementation/roadmap.md) §Stage 5.
+One canonical x64 saved context contains all 16 GPR slots, `rflags`, `rip`,
+and `xmm0`–`xmm5`. Public proxies are views over that saved context, never
+live registers:
 
-- `build()` returns `Result<HookId>` and reserves target ownership in the
-  current runtime instance's hook table without patching the target.
-- `EnableAll()` and `DisableAll()` operate only on that runtime-instance hook
-  table, in deterministic order, with documented partial-failure behavior. No
-  process-wide, cross-module, or independent-static-copy guarantee is claimed.
-- `HookId` has no generation tag; stale-ID/ABA behavior is a documented caller
-  responsibility.
-- `GetOriginal<Fn>(id)` returns a checked `Result<OriginalView<Fn>>` and is
-  callable in prepared/disabled/enabled states; the view is non-owning and
-  valid only while the hook remains registered and its trampoline is retained.
+- All 16 GPRs are saved and mutable except `rsp`, which is read-only.
+- `rflags` is saved and mutable through `FlagsProxy`; `rip` is read-only.
+- `xmm0`–`xmm5` are saved and mutable. `xmm6`–`xmm15`, YMM/ZMM, MXCSR and
+  x87 state are **not** offered or preserved by this contract.
 
-**Lifecycle error mapping (Stage 5 implementation):** `0` or quarantined →
-`HookInvalid` (605); unknown → `HookNotFound` (601); already-enabled single →
-`HookAlreadyEnabled` (602); not-enabled single → `HookNotEnabled` (603).
-Batch operations skip hooks already in the requested state, keep prior
-successes, return the first error, and stop immediately on an indeterminate
-outcome; batch remains non-atomic.
+### 2.6 Breakpoints (`Breakpoint.hpp`)
+
+- `BreakpointBuilder` mirrors hook lifecycle rules but uses a separate
+  `BreakpointId` (site address; `0` invalid, no generation tag).
+  `build()` validates and reserves without touching the site or debug
+  registers; arming happens in `EnableBreakpoint`.
+- Software trigger (default): one `0xCC` byte at the site, a process VEH that
+  claims only registered armed sites, and a trampoline that executes the
+  relocated original instruction(s) and returns to the continuation. Only the
+  first byte is displaced; sites whose first instruction cannot be relocated
+  are rejected. Unrelated exceptions and unregistered `0xCC` bytes are
+  forwarded untouched.
+- Hardware trigger: per-thread x64 debug registers, no byte modification and
+  no trampoline. `BreakpointType::Execute` uses size 1; `Write`/`ReadWrite`
+  use naturally aligned sizes 1/2/4/8 (default 1). `ThreadScope::CurrentThread`
+  is the only supported scope and must be stated explicitly;
+  `ThreadScope::AllThreads` fails with `BreakpointScopeUnsupported`. Each
+  thread has four debug slots; a fifth armed site fails with
+  `BreakpointSlotExhausted`.
+- `EnableBreakpoint` arms on the calling thread and captures its owner handle.
+  `DisableBreakpoint`/`RemoveBreakpoint` may be called from any thread and
+  handle an exited owner gracefully. Removal reclaims only after handler
+  quiescence (and, for software breakpoints, trampoline-range coordination);
+  otherwise it reports `ReclamationDeferred`.
+- No process-wide hardware-breakpoint coverage, new-thread inheritance, or
+  preservation of foreign debug-register state is claimed. Unsafe
+  breakpoint requests are rejected.
+
+## 3. Capability matrix (Windows x64 v1.0.0)
+
+| Capability | Advertised | State / boundary |
+|---|---|---|
+| `QueryMemory`, `ChangeProtection`, `ExecutableAllocation`, `NearAllocation`, `FlushInstructionCache` | Yes | Win32 x64 memory backend |
+| `InstructionDecoding` | Yes | Zydis x64 backend, project-owned metadata |
+| `InstructionRelocation` | Yes | x64 relocation and trampoline construction; unsupported patterns rejected |
+| `InlineColdPatch` | Yes | Safe coldpatch inline jump is the supported patch strategy |
+| `ThreadCoordination` | Yes | Windows x64 coordinator; may refuse; residual races documented |
+| `FunctionHook` | Yes | Direct/owned/`HookContext` targets; Safe mode |
+| `GeneratedCode` | Yes | AsmJit `CodeBuilder`; Safe default, explicit Unsafe opt-in |
+| `RegisterContext` | Yes | Entry-boundary saved context; GPR/flags/xmm0–xmm5 subset |
+| `SoftwareBreakpoint` | Yes | `0xCC` + process VEH + execute-and-return trampoline |
+| `HardwareBreakpoint` | Yes | x64 DR0–DR3/DR7, `CurrentThread` only |
+| `PageTrapPatching` | **No** | ADR-0013 machinery exists internally but remains gated; `patch_with_page_trap()` / `patch_with_hotpatch()` build requests fail explicitly |
+| `InlineHotPatch` | **No** | Deprecated alias value `0`; old patch-above layout is not supported |
+| `MidHook` | **No** | True mid-function instruction-site hooks are deferred; register hooks are entry-boundary only |
+| Foreign-hook interoperability | **No** | Stage 12 withdrawn; ADR-0009 rejected; no adapters/chaining/`call_next()` |
+
+On opt-in unsupported configurations the mask is `Capability::None`.
+
+## 4. Lifecycle and thread-safety contract
+
+- The runtime-instance hook table is the unit of ownership and batch
+  coordination. Independent static copies inside one process do not coordinate
+  duplicate builds or batch operations; no cross-copy guarantee is claimed.
+- Concurrent callers and lifecycle operations are supported within the
+  documented thread-coordination rules. Coordination may refuse with
+  `ThreadCoordinationFailed`; callers must treat that as a normal structured
+  outcome, not retry indefinitely.
+- Hook and breakpoint callbacks must not throw across generated/detour
+  boundaries. A throwing function/register callback terminates (`std::terminate`)
+  at runtime; a throwing code-emission callback fails the build.
+- Callback state is owned by the hook until reclamation. `HookContext<Fn>`,
+  `GetOriginal<Fn>`, and register/breakpoint views are borrowed and must not
+  outlive their documented scope. There is no automatic cleanup: callers must
+  call `RemoveHook`/`RemoveBreakpoint` for every registration, including before
+  unloading code that contains a target or site.
+- `HookId` and `BreakpointId` have no generation tag. Reusing a stale ID after
+  removal is the caller's responsibility (ABA/stale-ID behavior is documented
+  and tested but not prevented).
+- `Error`'s message is a non-owning `std::string_view`; the source text must
+  outlive the error. `Error::ToString()` and `Version::ToString()` allocate and
+  are diagnostic helpers, not hot-path API.
+
+## 5. Versioning, packaging, and ABI notes
+
+- Project/package version is `1.0.0`. `RuntimeVersion()` reports the linked
+  binary version; `CheckVersionCompatibility()` is true only when the runtime
+  and header versions are exactly equal (always true for a static build).
+- CMake package `find_package(VeilHook CONFIG)` exports `VeilHook::VeilHook`
+  and `VeilHook::VeilHookConfig`-equivalent config interface targets; the
+  package version file uses `SameMajorVersion` compatibility for CMake
+  `find_package` resolution. Shared builds link against `VeilHook.dll` and
+  import library; static consumers link installed Zydis and AsmJit artifacts
+  as declared by `VeilHookConfig.cmake`.
+- Public symbols are marked `VEILHOOK_API`; shared builds export them and the
+  export/import test compiles against the DLL. Inline template functions call
+  exported `detail::` entry points (`GetOriginalEntry`, `BuildHook`,
+  `BuildBreakpoint`); these are required ABI shims, not public extension
+  points.
+- Known ABI hygiene note: the shared DLL also exports internal implementation
+  symbols because in-tree tests link against the shared library and include
+  internal headers. These symbols are not installed, not documented API, and
+  unsupported for consumers. See
+  [`../implementation/v1.0-api-abi-review.md`](../implementation/v1.0-api-abi-review.md).
+- Public headers contain no Zydis types (Zydis is linked privately and appears
+  only in its own translation unit), but AsmJit types are part of the public
+  `CodeBuilder` inheritance and are installed for that reason.
+
+## 6. Explicitly unsupported cases
+
+The following are rejected with structured errors or are compile-time errors,
+never silently downgraded: other platforms/architectures/non-MSVC ABIs;
+`patch_with_page_trap()`/`patch_with_hotpatch()` while gated; `MidHook`/true
+mid-function sites; `ThreadScope::AllThreads` hardware breakpoints; unsafe
+function/register/breakpoint requests; unsupported instructions or relocation
+patterns (including pre-existing unexpected target patches and `0xCC` sites);
+unaligned/invalid hardware breakpoint widths; duplicate/overlapping sites;
+cross-runtime-instance duplicate-hook coordination; and foreign-hook chaining.
+See the [release-readiness report](../implementation/release-readiness-v1.0.md)
+for the complete known-limitations list and PRD §16 decisions still open.

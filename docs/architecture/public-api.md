@@ -1,13 +1,13 @@
 # VeilHook — Public API Contract (v1.0.0)
 
-Status: **Current for v1.0.0 release readiness** (Stages 0–13;
-Stage 13 release-readiness report pending owner review)
+Status: **Current for v1.0.0** (Stages 0–13; released 2026-12-19, approved by
+the owner)
 Applies to: `1.0.0` (Windows x64, MSVC ABI — MSVC and clang-cl)
 
 This document records the public surface shipped by the Windows x64 v1.0.0
-release candidate, what it guarantees, and what it explicitly does **not**
-provide. Later releases add to it; they do not silently change what is written
-here. The PRD (`docs/PRD.md`) remains the product-level source of truth.
+release, what it guarantees, and what it explicitly does **not** provide. Later
+releases add to it; they do not silently change what is written here. The PRD
+(`docs/PRD.md`) remains the product-level source of truth.
 
 ## 1. Header set
 

@@ -1,11 +1,14 @@
-# VeilHook — Public API Contract (v1.0.0)
+# VeilHook - Public API Contract
 
-Status: **Current for v1.0.0** (Stages 0–13; released 2026-12-19, approved by
-the owner)
-Applies to: `1.0.0` (Windows x64, MSVC ABI — MSVC and clang-cl)
+Status: **Current** (Stages 0-13; v1.0.0 released 2026-12-19, approved by the
+owner)
+Applies to: the release version declared in `CMakeLists.txt`
+(`project(... VERSION x.y.z)`), which is the single source of truth. No
+document states a version number literally; see §5.
+Platform: Windows x64, MSVC ABI (MSVC and clang-cl)
 
-This document records the public surface shipped by the Windows x64 v1.0.0
-release, what it guarantees, and what it explicitly does **not** provide. Later
+This document records the public surface shipped by the Windows x64 release,
+what it guarantees, and what it explicitly does **not** provide. Later
 releases add to it; they do not silently change what is written here. The PRD
 (`docs/PRD.md`) remains the product-level source of truth.
 
@@ -146,7 +149,7 @@ live registers:
   preservation of foreign debug-register state is claimed. Unsafe
   breakpoint requests are rejected.
 
-## 3. Capability matrix (Windows x64 v1.0.0)
+## 3. Capability matrix (Windows x64)
 
 | Capability | Advertised | State / boundary |
 |---|---|---|
@@ -193,9 +196,13 @@ On opt-in unsupported configurations the mask is `Capability::None`.
 
 ## 5. Versioning, packaging, and ABI notes
 
-- Project/package version is `1.0.0`. `RuntimeVersion()` reports the linked
-  binary version; `CheckVersionCompatibility()` is true only when the runtime
-  and header versions are exactly equal (always true for a static build).
+- Project/package version is declared once, in `CMakeLists.txt`
+  (`project(VeilHook VERSION x.y.z)`); bumping a release edits that line only.
+  Everything downstream is generated from it: `VeilHook/Config.hpp`
+  (`kVersion*`), `VeilHookConfigVersion.cmake`, and CPack package/file names.
+  `RuntimeVersion()` reports the linked binary version;
+  `CheckVersionCompatibility()` is true only when the runtime and header
+  versions are exactly equal (always true for a static build).
 - CMake package `find_package(VeilHook CONFIG)` exports `VeilHook::VeilHook`
   and `VeilHook::VeilHookConfig`-equivalent config interface targets; the
   package version file uses `SameMajorVersion` compatibility for CMake

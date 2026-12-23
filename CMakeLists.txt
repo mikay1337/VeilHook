@@ -10,6 +10,17 @@ project(
     LANGUAGES CXX
 )
 
+# Version policy: the project version above is the ONLY place a version number
+# is written in this repository. Everything else is derived from it at configure
+# time:
+#   - cmake/VeilHookConfig.hpp.in -> generated VeilHook/Config.hpp (kVersion*)
+#   - VeilHookConfigVersion.cmake (write_basic_package_version_file)
+#   - CPack package and archive names
+#   - the installed CMake package
+# Documentation therefore states no literal version; it points here instead
+# (see docs/architecture/public-api.md section 5). A release bump edits this one
+# line only.
+
 set(VEILHOOK_IS_TOP_LEVEL ${PROJECT_IS_TOP_LEVEL})
 
 #==============================================================================

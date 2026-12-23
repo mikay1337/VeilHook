@@ -55,12 +55,17 @@ Pass control (`BeginPass`/`EndPass`/`PassContext`) is internal:
 `detail::RunCodeBuilderPass` in `src/codegen/CodeBuilderPass.hpp` drives one
 pass (init holder → invoke → finalize/flatten/relocate → copy).
 
-AsmJit is public: `ASMJIT_NO_INSTALL OFF`; `CMakeLists.txt` links PUBLIC
+AsmJit is resolved as a PUBLIC dependency (ADR-0015, resolution order in
+ADR-0018): `ASMJIT_NO_INSTALL OFF`; `CMakeLists.txt` links PUBLIC
 `$<BUILD_INTERFACE:asmjit::asmjit>` / `$<INSTALL_INTERFACE:asmjit::asmjit>`;
 `cmake/VeilHookConfig.cmake.in` calls `find_dependency(asmjit CONFIG)` for
-both static and shared builds. The pinned version is unchanged
-(1.18.1, commit `32b5f78700e68684066feb99d583d6fb2a4e3b22`, archive SHA-256
-`f64287a231952f3d156a1bf10532fdad6c3150d1665dace8b2cf6d951c59d5fd`).
+both static and shared builds. The pinned version is unchanged by the
+inheritance decision and is now 1.25.0 from `mikay1337/asmjit`
+(commit `c5e044a02494a0f01c2399940b7cd50e59880d67`, archive SHA-256
+`8d170bc40b5c8808ef3ebfa404e15b15f94c454f1ee4f25e4c8d9e2d9ac0fea2`).
+AsmJit 1.25 marks `x86::Assembler` `final`, so the build applies the
+repository-owned patch in `cmake/asmjit-1.25-allow-inheritance.cmake`; see
+[ADR-0018 §2.3](0018-dependency-resolution.md).
 
 ### 2.2 Inline relocation (`emit_relocated_code`)
 

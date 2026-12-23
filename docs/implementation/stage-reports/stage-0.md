@@ -562,7 +562,7 @@ two exclusions:
 | R4 | **`Error` messages are non-owning `string_view`.** | Open | A dynamically formatted message dangles. Documented in `public-api.md` §4. | Stage 5 should add an owning variant or forbid formatting into `Error`. |
 | R5 | **`Capability` is a bitmask enum, which two analyzers dislike.** | Open (accepted) | Further lint suppressions may be needed as checks change. | Exclusions documented with reasons in `.clang-tidy`. |
 | R6 | **No ASan preset for clang-cl or shared.** | Open (accepted) | Sanitizer coverage is static-only, MSVC-only. | Add presets when a defect class requires them; not a Stage 0 blocker. |
-| R7 | **Legacy `thirdparty/asmjit` and `thirdparty/zydis` submodules remain** initialized and pinned, but are not referenced by the build, vcpkg, or CI. | Open | Dead weight; a reader may assume they are used. | Decide in Stage 2 whether to consume them via submodule or via vcpkg (surviving body of work suggests asmjit is optional/test-only). |
+| R7 | **Legacy `thirdparty/asmjit` and `thirdparty/zydis` submodules remain** initialized and pinned, but are not referenced by the build, vcpkg, or CI. | **Resolved** (post-1.0.0) | Dead weight; a reader may assume they are used. | `thirdparty/` and `.gitmodules` removed; dependencies now resolve via `find_package` then pinned `FetchContent` (ADR-0018). |
 | R8 | **`.pre-commit-config.yaml` existed but was never executed.** | **Resolved** | Hook config was stale; it reformatted `CMakePresets.json`. | Executed: pre-commit 4.7.0, hook passes (exit 0), `CMakePresets.json` formatted; CI `format` scope aligned. |
 | R9 | **LLVM 20.1.8 on the runner is unverified.** Local clang-cl is 22.1.3; 20.1.8 could not be installed locally. | **Resolved** | The `clang-cl-x64-debug` job could fail on an LLVM 20-specific issue. | Hosted run `49655502144` passed `clang-cl-x64-debug` (configure, build, test, install) on the runner. |
 | R10 | **Stale GitHub workflow registrations.** The repo still registers 10 old workflows from `main` (including deleted files) until the first push updates them. | Open (cosmetic) | Confusing Actions list; disabled/deleted workflow entries. | Resolved automatically by pushing `v2`; no code change needed. |
@@ -689,6 +689,10 @@ was accepted on the owner's behalf.
   **nothing in the build, vcpkg manifest, source, tests, or CI references
   them** (only a comment in `vcpkg.json` mentions Stage 2/8). They are not
   removed; decision deferred to Stage 2 (R7).
+
+> **Resolved post-1.0.0.** `thirdparty/` and `.gitmodules` are removed. Each
+> dependency now resolves through `find_package` and otherwise a pinned
+> `FetchContent` archive; see [ADR-0018](../adr/0018-dependency-resolution.md).
 
 ### 13.3 Hosted CI status
 

@@ -55,11 +55,11 @@ jobs:
       - name: Install Ninja
         uses: seanmiddleditch/gha-setup-ninja@v5
 
-      # Dependencies are resolved by CMake itself: an initialized local
-      # thirdparty/zydis checkout is validated and preferred; otherwise pinned
-      # Zydis 4.1.1 and Zycore 1.5.1 archives are fetched by FetchContent and
-      # verified by SHA-256. Neither requires vcpkg or a manual clone. Snitch is
-      # test-only and fetched by CMake.
+      # Dependencies are resolved by CMake itself: an installed Zydis/AsmJit
+      # package is used when present, otherwise pinned Zydis 4.1.1 and Zycore
+      # 1.5.1 archives and AsmJit 1.25.0 are fetched by FetchContent and
+      # verified by SHA-256. No submodule or vcpkg checkout is required.
+      # Snitch is test-only and fetched by CMake.
       - name: Configure
         run: cmake --preset ${{ matrix.preset }}
 

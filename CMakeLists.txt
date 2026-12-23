@@ -92,11 +92,12 @@ include(cmake/warnings.cmake)
 # translation unit, so Zydis headers and types never become part of the public
 # or internal project interface (ADR-0004 §A.2).
 #
-# Dependency policy (Stage 2 refinement): prefer the repository-local source at
-# thirdparty/zydis, otherwise fetch the pinned Zydis 4.1.1 / Zycore 1.5.1
-# archives with CMake FetchContent. Both libraries are built as static targets;
-# no vcpkg installation, manifest, toolchain or system package is required. See
-# cmake/zydis.cmake for the validation and target checks.
+# Dependency policy: use an installed Zydis 4.1.1 package when one is present
+# (find_package), otherwise fetch the pinned Zydis 4.1.1 / Zycore 1.5.1
+# archives with CMake FetchContent. No dependency is vendored in this
+# repository; no vcpkg manifest or toolchain file is required. Both libraries
+# are built as static targets when they are fetched. See cmake/zydis.cmake for
+# the validation and target checks.
 #==============================================================================
 if (VEILHOOK_SUPPORTED_CONFIGURATION)
     include(cmake/zydis.cmake)
@@ -212,8 +213,17 @@ if (VEILHOOK_SUPPORTED_CONFIGURATION)
     # annotate_string/vector/optional). Propagate the same flags to AsmJit's
     # own objects so the archives agree.
     if (VEILHOOK_ENABLE_ASAN)
-        target_compile_options(asmjit PRIVATE ${VEILHOOK_SANITIZER_FLAGS})
-        target_link_options(asmjit PRIVATE ${VEILHOOK_SANITIZER_FLAGS})
+        if (TARGET asmjit)
+            target_compile_options(asmjit PRIVATE ${VEILHOOK_SANITIZER_FLAGS})
+            target_link_options(asmjit PRIVATE ${VEILHOOK_SANITIZER_FLAGS})
+        else()
+            # An installed AsmJit is already compiled; its ABI fingerprint must
+            # match the instrumented VeilHook objects. An ASan build therefore
+            # requires either a source tree or an ASan-built AsmJit package.
+            message(STATUS
+                "  asan              : using installed AsmJit; ensure it was "
+                "built with the same sanitizer flags")
+        endif()
     endif()
     # A static VeilHook archive does not absorb the Zydis archive: consumers of
     # an installed static build must link Zydis too. Keep the build-tree target

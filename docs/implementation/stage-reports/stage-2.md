@@ -74,7 +74,7 @@ From ADR-0011 (`Accepted`):
 | clang-cl | 22.1.3, target `x86_64-pc-windows-msvc` |
 | clang-format | 22.1.3 (pinned in `.pre-commit-config.yaml` and CI) |
 | clang-tidy | 22.1.3 local; CI pins 22.1.8 |
-| Dependency source | validated repository-local `thirdparty/zydis` preferred; otherwise pinned FetchContent archives |
+| Dependency source | post-1.0.0: installed `find_package` package preferred, else pinned FetchContent archives; ADR-0018 (Stage 2 shipped the repository-local `thirdparty/zydis` preference) |
 | Zydis | 4.1.1 (`17da1d9896bd846cebd8cfa7eddbbdf8b48cb37e`; archive SHA-256 `7ed46154cb3e2d33f94424036903d6e00a9db187ec2d80b3f8f32731fdc15e50`), static target `Zydis` |
 | Zycore | 1.5.1 (`53f6d2730d29b7d6399154501bc65c1c89f0b0fd`; archive SHA-256 `20037edf4beb001eb825b99e959afb1949b7a94a1648180bc2995329275496f5`), static target `Zycore` |
 | Hosted CI | not yet run for Stage 2 (not pushed to `origin/v2`) |

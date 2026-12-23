@@ -110,6 +110,11 @@ Owner decisions recorded before implementation (see ADR-0015 §1–2):
 
 ### AsmJit dependency (ADR-0015 §2.1, §2.6 carry-forward)
 
+> **Superseded by [ADR-0018](../adr/0018-dependency-resolution.md)** for
+> resolution (find_package + FetchContent, no submodule) and for the pin
+> (AsmJit 1.25.0 with the inheritance patch). The text below records what
+> Stage 8 shipped.
+
 - Pinned commit `32b5f78700e68684066feb99d583d6fb2a4e3b22` (AsmJit 1.18.1),
   archive SHA-256 `f64287a231952f3d156a1bf10532fdad6c3150d1665dace8b2cf6d951c59d5fd`.
 - Resolution mirrors `cmake/zydis.cmake`: explicit

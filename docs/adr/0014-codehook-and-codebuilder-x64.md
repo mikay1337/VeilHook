@@ -199,10 +199,19 @@ unaffected: `patch_with_page_trap()` remains canonical and
 
 ### 2.6 AsmJit vendoring
 
+> **Superseded for dependency resolution by
+> [ADR-0018](0018-dependency-resolution.md)** (post-1.0.0): `cmake/asmjit.cmake`
+> now resolves an explicit source dir, then `find_package(asmjit CONFIG)`, then
+> the pinned `FetchContent` archive from `mikay1337/asmjit`; the
+> `thirdparty/asmjit` submodule is gone. The pins and the static/`SYSTEM`/ASan
+> checks below still hold.
+
 `cmake/asmjit.cmake` mirrors `cmake/zydis.cmake` exactly:
 
-- Pinned commit `32b5f78700e68684066feb99d583d6fb2a4e3b22` (AsmJit 1.18.1),
-  archive SHA-256 `f64287a231952f3d156a1bf10532fdad6c3150d1665dace8b2cf6d951c59d5fd`.
+- Pinned commit `c5e044a02494a0f01c2399940b7cd50e59880d67` (AsmJit 1.25.0),
+  archive SHA-256 `8d170bc40b5c8808ef3ebfa404e15b15f94c454f1ee4f25e4c8d9e2d9ac0fea2`;
+  the build applies `cmake/asmjit-1.25-allow-inheritance.cmake` because 1.25
+  seals `x86::Assembler` (ADR-0018 §2.3).
 - Resolution: explicit `VEILHOOK_ASMJIT_SOURCE_DIR` override (invalid path is
   a configure error, never a silent fallback), else the repository-local
   `thirdparty/asmjit` submodule, else FetchContent of the SHA-256-verified

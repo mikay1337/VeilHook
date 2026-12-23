@@ -77,6 +77,21 @@ endforeach()
 # build into a test-local prefix, configures and builds tests/consumer with
 # find_package(VeilHook CONFIG), and runs the executable. Runs for static and
 # shared builds so both install interfaces are exercised.
+#
+# Dependencies resolved from an installed package (ADR-0018) are not part of
+# this build's install tree, so their package directories are handed to the
+# consumer through explicit *_DIR cache entries.
+set(_veilhook_consumer_dep_args "")
+if (DEFINED asmjit_DIR AND NOT "${asmjit_DIR}" STREQUAL "")
+    list(APPEND _veilhook_consumer_dep_args "-Dasmjit_DIR=${asmjit_DIR}")
+endif()
+if (DEFINED zydis_DIR AND NOT "${zydis_DIR}" STREQUAL "")
+    list(APPEND _veilhook_consumer_dep_args "-Dzydis_DIR=${zydis_DIR}")
+endif()
+if (DEFINED Zycore_DIR AND NOT "${Zycore_DIR}" STREQUAL "")
+    list(APPEND _veilhook_consumer_dep_args "-DZycore_DIR=${Zycore_DIR}")
+endif()
+
 add_test(NAME installed_consumer
     COMMAND ${CMAKE_COMMAND}
         "-DBUILD_DIR=${CMAKE_BINARY_DIR}"
@@ -92,6 +107,7 @@ add_test(NAME installed_consumer
         "-DCMAKE_CXX_COMPILER_VERSION=${CMAKE_CXX_COMPILER_VERSION}"
         "-DVEILHOOK_SHARED=${VEILHOOK_BUILD_SHARED}"
         "-DASAN_RUNTIME_DIR=${VEILHOOK_ASAN_RUNTIME_DIR}"
+        "-DEXTRA_CONFIGURE_ARGS=${_veilhook_consumer_dep_args}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/consumer/run_consumer_test.cmake")
 # The driver prepends ASAN_RUNTIME_DIR only when it runs the consumer
 # executable, so the configure/build steps keep the normal tool PATH.

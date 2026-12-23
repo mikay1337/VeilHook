@@ -12,12 +12,13 @@
 Modern C++23, in-process function and execution-flow hooking library for
 Windows x64.
 
-**Status: v1.0.0 released (2026-12-19).** Windows x64, MSVC ABI, C++23,
-static and shared. The annotated tag `v1.0.0` points at the reviewed commit
-`207b401` and the GitHub Release is published with the static/shared ZIPs and
-checksums. See the [release notes](docs/releases/v1.0.0.md), the
-[release-readiness report](docs/implementation/release-readiness-v1.0.md), and
-the [approval record](docs/releases/v1.0.0-approval.md).
+**Status: v1.0.1 released (2026-12-24)** - maintenance release; the public API
+and ABI are unchanged from v1.0.0. Windows x64, MSVC ABI, C++23, static and
+shared. The annotated tag `v1.0.1` and its GitHub Release carry the
+static/shared ZIPs, checksums, and release notes. See the
+[v1.0.1 release notes](docs/releases/v1.0.1.md), the
+[v1.0.0 release notes](docs/releases/v1.0.0.md), and the
+[release-readiness report](docs/implementation/release-readiness-v1.0.md).
 
 This document summarises the shipped public surface. The authoritative contract
 is [`docs/architecture/public-api.md`](docs/architecture/public-api.md); the
@@ -160,7 +161,7 @@ live registers:
   preservation of foreign debug-register state is claimed. Unsafe
   breakpoint requests are rejected.
 
-## 3. Capability matrix (Windows x64 v1.0.0)
+## 3. Capability matrix (Windows x64)
 
 | Capability | Advertised | State / boundary |
 |---|---|---|
@@ -207,9 +208,13 @@ On opt-in unsupported configurations the mask is `Capability::None`.
 
 ## 5. Versioning, packaging, and ABI notes
 
-- Project/package version is `1.0.0`. `RuntimeVersion()` reports the linked
-  binary version; `CheckVersionCompatibility()` is true only when the runtime
-  and header versions are exactly equal (always true for a static build).
+- Project/package version is declared once, in `CMakeLists.txt`
+  (`project(VeilHook VERSION x.y.z)`); a release bump edits that line only.
+  `VeilHook/Config.hpp` (`kVersion*`), `VeilHookConfigVersion.cmake`, and CPack
+  archive names are all generated from it. `RuntimeVersion()` reports the
+  linked binary version; `CheckVersionCompatibility()` is true only when the
+  runtime and header versions are exactly equal (always true for a static
+  build).
 - CMake package `find_package(VeilHook CONFIG)` exports `VeilHook::VeilHook`
   and `VeilHook::VeilHookConfig`-equivalent config interface targets; the
   package version file uses `SameMajorVersion` compatibility for CMake
@@ -292,7 +297,8 @@ cmake --install out/build/msvc-x64-release --prefix out/install/msvc-x64-release
 cpack --config out/build/msvc-x64-release/CPackConfig.cmake
 ```
 
-CPack produces `VeilHook-1.0.0-windows-x64-<static|shared>-<buildtype>.zip`
+CPack produces `VeilHook-<version>-windows-x64-<static|shared>-<buildtype>.zip`
+(version taken from the CMake project version)
 containing the library, public headers (including generated `Config.hpp`),
 CMake package files, installed dependency artifacts, Markdown documentation,
 `LICENSE`, and `THIRD_PARTY_NOTICES.md`. An out-of-tree consumer can use
@@ -329,8 +335,9 @@ recorded local Release run.
 - [`docs/implementation/stage-reports/`](docs/implementation/stage-reports/) — per-stage evidence.
 - [`docs/implementation/release-readiness-v1.0.md`](docs/implementation/release-readiness-v1.0.md) — release gate, limitations, and owner review.
 - [`docs/implementation/v1.0-api-abi-review.md`](docs/implementation/v1.0-api-abi-review.md) — v1.0 API/ABI review.
-- [`docs/releases/v1.0.0.md`](docs/releases/v1.0.0.md) — v1.0.0 release notes, publication status, and artifacts.
-- [`docs/releases/v1.0.0-approval.md`](docs/releases/v1.0.0-approval.md) — owner approval and release authorization record.
+- [`docs/releases/v1.0.1.md`](docs/releases/v1.0.1.md) - v1.0.1 release notes, publication status, and artifacts.
+- [`docs/releases/v1.0.0.md`](docs/releases/v1.0.0.md) - v1.0.0 release notes, publication status, and artifacts.
+- [`docs/releases/v1.0.0-approval.md`](docs/releases/v1.0.0-approval.md) - owner approval and release authorization record.
 
 ## License
 

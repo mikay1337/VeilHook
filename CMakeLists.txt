@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.28 FATAL_ERROR)
 #==============================================================================
 project(
     VeilHook
-    VERSION 1.0.0
+    VERSION 1.0.1
     DESCRIPTION "Modern C++23 in-process hooking library"
     LANGUAGES CXX
 )

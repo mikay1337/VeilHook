@@ -3,17 +3,18 @@
 VeilHook is distributed under the MIT License (see `LICENSE`). It builds on
 the following third-party components. The upstream copyright and license texts
 are reproduced below. No third-party source tree is vendored in this
-repository: each component is consumed from an installed package when available
-and otherwise fetched from its pinned upstream archive.
+repository: each component is built from source in the build tree, from an
+explicit local tree when one is supplied and otherwise from its pinned upstream
+`master` commit archive.
 
 | Component | Version | Role | License | Source |
 | --- | --- | --- | --- | --- |
-| Zydis | 4.1.1 | x64 instruction decoder (private library dependency) | MIT | https://github.com/zyantific/zydis |
-| Zycore | 1.5.1 | Zydis support library (private library dependency) | MIT | https://github.com/zyantific/zycore-c |
+| Zydis | 5.0.0 | x64 instruction decoder (private library dependency) | MIT | https://github.com/zyantific/zydis (build fetches upstream `master` commit `4dccded`) |
+| Zycore | 1.5.2 | Zydis support library (private library dependency) | MIT | https://github.com/zyantific/zycore-c (build fetches upstream `master` commit `958804c`) |
 | AsmJit | 1.25.0 | x86/x64 assembler and public `CodeBuilder` base (public library dependency) | Zlib | https://github.com/asmjit/asmjit (build fetches `mikay1337/asmjit` at the 1.25.0 commit and applies `cmake/asmjit-1.25-allow-inheritance.cmake`) |
 | Snitch | v1.3.2 | Test framework (test-only, not installed) | Boost Software License 1.0 | https://github.com/snitch-org/snitch |
 
-## Zydis 4.1.1
+## Zydis 5.0.0
 
 ```
 The MIT License (MIT)
@@ -40,7 +41,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Zycore 1.5.1
+## Zycore 1.5.2
 
 ```
 The MIT License (MIT)

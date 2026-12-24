@@ -1,21 +1,25 @@
 #==============================================================================
-# AsmJit dependency resolution (Stage 8; ADR-0015).
+# AsmJit dependency resolution (Stage 8; ADR-0015, ADR-0018).
 #
-# Resolution order:
-#   1. An explicitly supplied local source directory (VEILHOOK_ASMJIT_SOURCE_DIR).
-#      A supplied-but-invalid path is a configure error; it never falls back to
-#      a different revision.
-#   2. An installed package: find_package(asmjit CONFIG) picks up the
-#      `asmjit::asmjit` target exported by an AsmJit install (vcpkg, Conan, a
-#      distro package, or a previous `cmake --install`).
-#   3. CMake FetchContent from the mikay1337/asmjit fork, pinned to the
-#      AsmJit 1.25.0 commit and verified by SHA-256. The fetched tree is
+# Resolution:
+#   1. If the target `asmjit::asmjit` already exists (an embedding project added
+#      AsmJit itself), it is used as-is.
+#   2. Otherwise an explicitly supplied local source tree
+#      (VEILHOOK_ASMJIT_SOURCE_DIR) is added. A supplied-but-invalid path or a
+#      wrong version is a configure error; it never falls back to a different
+#      revision.
+#   3. Otherwise CMake FetchContent from the mikay1337/asmjit fork, pinned to
+#      the AsmJit 1.25.0 commit and verified by SHA-256. The fetched tree is
 #      patched to unseal `x86::Assembler` (see the patch script below).
 #
-# No AsmJit source is vendored in this repository. Since ADR-0015 the public
-# CodeBuilder derives from asmjit::x86::Assembler, so AsmJit is a PUBLIC,
-# installed dependency: source builds enable its install rules
-# (ASMJIT_NO_INSTALL=OFF) and the installed VeilHook package finds it with
+# There is deliberately no find_package() here: VeilHook builds AsmJit in its
+# own build tree, so the target type, the static configuration, the inheritance
+# patch and the sanitizer flag propagation are all under this build's control
+# and cannot drift from what was tested.
+#
+# Since ADR-0015 the public CodeBuilder derives from asmjit::x86::Assembler, so
+# AsmJit is a PUBLIC, installed dependency: source builds enable its install
+# rules (ASMJIT_NO_INSTALL=OFF) and the installed VeilHook package finds it with
 # find_dependency(asmjit CONFIG). Only the x86/x64 backend is built
 # (ASMJIT_NO_AARCH64=ON); the JIT runtime is not used (no Callee/JitRuntime).
 #==============================================================================
@@ -35,7 +39,7 @@ set(VEILHOOK_ASMJIT_ARCHIVE_SHA256
     "8d170bc40b5c8808ef3ebfa404e15b15f94c454f1ee4f25e4c8d9e2d9ac0fea2")
 
 set(VEILHOOK_ASMJIT_SOURCE_DIR "" CACHE PATH
-    "Explicit local AsmJit ${VEILHOOK_ASMJIT_VERSION} source tree; empty uses an installed asmjit package or fetches the pinned archive")
+    "Explicit local AsmJit ${VEILHOOK_ASMJIT_VERSION} source tree; empty fetches the pinned archive")
 
 # AsmJit 1.25 seals `x86::Assembler` (`class ... Assembler final`), which is
 # incompatible with the public CodeBuilder deriving from it (ADR-0015). The
@@ -43,57 +47,6 @@ set(VEILHOOK_ASMJIT_SOURCE_DIR "" CACHE PATH
 # checked, never modified.
 set(VEILHOOK_ASMJIT_PATCH_SCRIPT
     "${CMAKE_CURRENT_LIST_DIR}/asmjit-1.25-allow-inheritance.cmake")
-
-#------------------------------------------------------------------------------
-# Version inspection for an installed package
-#
-# Upstream AsmJit installs no config-version file, so the version is read from
-# the header exposed by the imported target instead.
-#------------------------------------------------------------------------------
-
-function(veilhook_asmjit_installed_version target out_version)
-    get_target_property(_includes "${target}" INTERFACE_INCLUDE_DIRECTORIES)
-    set(_found "")
-    foreach(_dir IN LISTS _includes)
-        foreach(_header "asmjit/core/build_defs.h" "asmjit/core/api-config.h")
-            if (NOT _found AND EXISTS "${_dir}/${_header}")
-                file(READ "${_dir}/${_header}" _contents)
-                string(REGEX MATCH
-                    "ASMJIT_LIBRARY_VERSION[ \t]+ASMJIT_LIBRARY_MAKE_VERSION\\(([0-9]+), ([0-9]+), ([0-9]+)\\)"
-                    _match "${_contents}")
-                if (NOT _match STREQUAL "")
-                    set(_found "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${CMAKE_MATCH_3}")
-                endif()
-            endif()
-        endforeach()
-    endforeach()
-    set(${out_version} "${_found}" PARENT_SCOPE)
-endfunction()
-
-# An installed AsmJit ships its headers, and VeilHook's public CodeBuilder
-# derives from asmjit::x86::Assembler (ADR-0015). A package built from sealed
-# 1.25 sources cannot be consumed: the consumer's own CodeBuilder would hit
-# the C3246 that the source patch prevents. Reject it here with the cause.
-function(veilhook_asmjit_require_inheritable target)
-    get_target_property(_includes "${target}" INTERFACE_INCLUDE_DIRECTORIES)
-    foreach(_dir IN LISTS _includes)
-        set(_header "${_dir}/asmjit/x86/x86_assembler.h")
-        if (EXISTS "${_header}")
-            file(READ "${_header}" _assembler)
-            if (_assembler MATCHES "class ASMJIT_VIRTAPI Assembler final")
-                message(FATAL_ERROR
-                    "VeilHook dependency AsmJit: the installed package at "
-                    "'${asmjit_DIR}' seals asmjit::x86::Assembler as 'final', "
-                    "but the public CodeBuilder derives from it (ADR-0015).\n"
-                    "Install an AsmJit built from the patched source:\n"
-                    "  cmake -DASMJIT_DIR=<asmjit source> "
-                    "-P ${VEILHOOK_ASMJIT_PATCH_SCRIPT}\n"
-                    "then rebuild and install AsmJit, or point "
-                    "VEILHOOK_ASMJIT_SOURCE_DIR at a patched source tree.")
-            endif()
-        endif()
-    endforeach()
-endfunction()
 
 #------------------------------------------------------------------------------
 # Resolve AsmJit source
@@ -104,7 +57,12 @@ set(_veilhook_asmjit_version "")
 set(_veilhook_asmjit_origin "")
 set(_veilhook_asmjit_external FALSE)
 
-if (NOT VEILHOOK_ASMJIT_SOURCE_DIR STREQUAL "")
+if (TARGET asmjit::asmjit)
+    # An embedding project already added AsmJit. Nothing to fetch, configure or
+    # patch; the existing target is consumed as-is.
+    set(_veilhook_asmjit_origin "provided by the embedding project")
+    set(_veilhook_asmjit_external TRUE)
+elseif (NOT VEILHOOK_ASMJIT_SOURCE_DIR STREQUAL "")
     if (NOT EXISTS "${VEILHOOK_ASMJIT_SOURCE_DIR}/CMakeLists.txt")
         message(FATAL_ERROR
             "VeilHook dependency AsmJit: local source "
@@ -115,53 +73,40 @@ if (NOT VEILHOOK_ASMJIT_SOURCE_DIR STREQUAL "")
     set(_veilhook_asmjit_version "${VEILHOOK_ASMJIT_VERSION}")
     set(_veilhook_asmjit_origin "local override: ${_veilhook_asmjit_dir}")
 else()
-    find_package(asmjit CONFIG QUIET)
-    if (asmjit_FOUND AND TARGET asmjit::asmjit)
-        get_target_property(_type asmjit::asmjit TYPE)
-        if (_type STREQUAL "SHARED_LIBRARY")
-            message(FATAL_ERROR
-                "VeilHook dependency AsmJit: the installed package at "
-                "'${asmjit_DIR}' provides a SHARED_LIBRARY. Shared third-party "
-                "libraries are not supported; install a static AsmJit "
-                "(ASMJIT_STATIC=ON) or point VEILHOOK_ASMJIT_SOURCE_DIR at a "
-                "source tree.")
-        endif()
-        veilhook_asmjit_require_inheritable(asmjit::asmjit)
-        veilhook_asmjit_installed_version(asmjit::asmjit _installed_version)
-        set(_veilhook_asmjit_version "${_installed_version}")
-        set(_veilhook_asmjit_origin "installed package: ${asmjit_DIR}")
-        set(_veilhook_asmjit_external TRUE)
-    else()
-        # SOURCE_SUBDIR points at a directory without CMakeLists.txt so
-        # FetchContent_MakeAvailable only populates the source tree. The
-        # dependency is added explicitly below.
-        FetchContent_Declare(veilhook_asmjit
-            URL "${VEILHOOK_ASMJIT_ARCHIVE_URL}"
-            URL_HASH "SHA256=${VEILHOOK_ASMJIT_ARCHIVE_SHA256}"
-            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-            SOURCE_SUBDIR "cmake/no-project"
-            PATCH_COMMAND
-                "${CMAKE_COMMAND}" -DASMJIT_DIR=<SOURCE_DIR>
-                -P "${VEILHOOK_ASMJIT_PATCH_SCRIPT}")
-        FetchContent_MakeAvailable(veilhook_asmjit)
-        FetchContent_GetProperties(veilhook_asmjit)
-        if (NOT DEFINED veilhook_asmjit_SOURCE_DIR)
-            message(FATAL_ERROR
-                "VeilHook dependency AsmJit: FetchContent did not provide a "
-                "source directory.")
-        endif()
-        set(_veilhook_asmjit_dir "${veilhook_asmjit_SOURCE_DIR}")
-        set(_veilhook_asmjit_version "${VEILHOOK_ASMJIT_VERSION}")
-        set(_veilhook_asmjit_origin
-            "FetchContent ${VEILHOOK_ASMJIT_ARCHIVE_URL} (SHA-256 verified)")
+    # SOURCE_SUBDIR points at a directory without CMakeLists.txt so
+    # FetchContent_MakeAvailable only populates the source tree. The dependency
+    # is added explicitly below.
+    FetchContent_Declare(veilhook_asmjit
+        URL "${VEILHOOK_ASMJIT_ARCHIVE_URL}"
+        URL_HASH "SHA256=${VEILHOOK_ASMJIT_ARCHIVE_SHA256}"
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        SOURCE_SUBDIR "cmake/no-project"
+        PATCH_COMMAND
+            "${CMAKE_COMMAND}" -DASMJIT_DIR=<SOURCE_DIR>
+            -P "${VEILHOOK_ASMJIT_PATCH_SCRIPT}")
+    FetchContent_MakeAvailable(veilhook_asmjit)
+    FetchContent_GetProperties(veilhook_asmjit)
+    if (NOT DEFINED veilhook_asmjit_SOURCE_DIR)
+        message(FATAL_ERROR
+            "VeilHook dependency AsmJit: FetchContent did not provide a "
+            "source directory.")
     endif()
+    set(_veilhook_asmjit_dir "${veilhook_asmjit_SOURCE_DIR}")
+    set(_veilhook_asmjit_version "${VEILHOOK_ASMJIT_VERSION}")
+    set(_veilhook_asmjit_origin
+        "FetchContent ${VEILHOOK_ASMJIT_ARCHIVE_URL} (SHA-256 verified)")
 endif()
 
-# Verify the version the source tree declares. The macro lives in
-# asmjit/core/build_defs.h (1.19+) or asmjit/core/api-config.h (1.18), under
-# either the 1.19+ tree layout or the 1.18 `src/` layout, as
-# ASMJIT_LIBRARY_MAKE_VERSION(major, minor, patch); a mismatch means the local
-# tree is not the pinned revision -- refuse rather than silently substitute.
+#------------------------------------------------------------------------------
+# Verify the source tree (source builds only)
+#
+# The macro lives in asmjit/core/build_defs.h (1.19+) or
+# asmjit/core/api-config.h (1.18), under either the 1.19+ tree layout or the
+# 1.18 `src/` layout, as ASMJIT_LIBRARY_MAKE_VERSION(major, minor, patch); a
+# mismatch means the tree is not the pinned revision -- refuse rather than
+# silently substitute.
+#------------------------------------------------------------------------------
+
 if (NOT _veilhook_asmjit_external)
     string(REPLACE "." ", " _veilhook_asmjit_ver_regex "${VEILHOOK_ASMJIT_VERSION}")
     set(_veilhook_asmjit_ver_match "")
@@ -296,25 +241,6 @@ endif()
 
 if (NOT TARGET asmjit::asmjit)
     message(FATAL_ERROR "VeilHook dependency target 'asmjit::asmjit' was not created.")
-endif()
-
-if (_veilhook_asmjit_external)
-    if (_veilhook_asmjit_version STREQUAL "")
-        message(WARNING
-            "VeilHook dependency AsmJit: could not read the version of the "
-            "installed package at '${asmjit_DIR}'. VeilHook is tested against "
-            "AsmJit ${VEILHOOK_ASMJIT_VERSION}; the public CodeBuilder exposes "
-            "AsmJit types, so a mismatch breaks consumers.")
-    elseif (NOT _veilhook_asmjit_version STREQUAL VEILHOOK_ASMJIT_VERSION)
-        message(WARNING
-            "VeilHook dependency AsmJit: the installed package at "
-            "'${asmjit_DIR}' is version ${_veilhook_asmjit_version}, but "
-            "VeilHook is tested against ${VEILHOOK_ASMJIT_VERSION}. The public "
-            "CodeBuilder exposes AsmJit types to consumers, so the installed "
-            "version must match the one consumers use. Set "
-            "VEILHOOK_ASMJIT_SOURCE_DIR or install AsmJit "
-            "${VEILHOOK_ASMJIT_VERSION} to silence this warning.")
-    endif()
 endif()
 
 if (_veilhook_asmjit_version STREQUAL "")

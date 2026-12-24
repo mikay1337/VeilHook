@@ -201,10 +201,10 @@ unaffected: `patch_with_page_trap()` remains canonical and
 
 > **Superseded for dependency resolution by
 > [ADR-0018](0018-dependency-resolution.md)** (post-1.0.0): `cmake/asmjit.cmake`
-> now resolves an explicit source dir, then `find_package(asmjit CONFIG)`, then
-> the pinned `FetchContent` archive from `mikay1337/asmjit`; the
-> `thirdparty/asmjit` submodule is gone. The pins and the static/`SYSTEM`/ASan
-> checks below still hold.
+> now resolves an explicit source dir, a target already provided by the
+> embedding project, then the pinned `FetchContent` archive from
+> `mikay1337/asmjit`; the `thirdparty/asmjit` submodule is gone and there is no
+> `find_package`. The pins and the static/`SYSTEM`/ASan checks below still hold.
 
 `cmake/asmjit.cmake` mirrors `cmake/zydis.cmake` exactly:
 
@@ -213,9 +213,9 @@ unaffected: `patch_with_page_trap()` remains canonical and
   the build applies `cmake/asmjit-1.25-allow-inheritance.cmake` because 1.25
   seals `x86::Assembler` (ADR-0018 §2.3).
 - Resolution: explicit `VEILHOOK_ASMJIT_SOURCE_DIR` override (invalid path is
-  a configure error, never a silent fallback), else the repository-local
-  `thirdparty/asmjit` submodule, else FetchContent of the SHA-256-verified
-  pinned archive. No `find_package()`.
+  a configure error, never a silent fallback), else a target already provided by
+  the embedding project, else FetchContent of the SHA-256-verified pinned
+  archive. No `find_package()`.
 - `SYSTEM TRUE` on the AsmJit target; static check
   (`veilhook_require_static_asmjit`) inspects compile definitions **and**
   options (AsmJit carries `ASMJIT_STATIC` in private flags/exports, not a

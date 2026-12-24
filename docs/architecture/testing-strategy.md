@@ -129,12 +129,12 @@ set is:
 - `clang-cl-x64-debug` — MSVC ABI, LLVM frontend.
 - `msvc-x64-asan` — AddressSanitizer for MSVC/clang-cl toolchains.
 
-The presets resolve Zydis 4.1.1 and Zycore 1.5.1 from an installed package when
-one is present (`find_package`), otherwise from pinned SHA-256 verified
-FetchContent archives; AsmJit 1.25.0 is likewise pinned (ADR-0018), with a
-repository-owned patch that keeps `x86::Assembler` inheritable. Hosted CI
-has no preinstalled packages and checks out without submodules, so it exercises
-the FetchContent path.
+The presets build every dependency from source: Zydis 5.0.0 and Zycore 1.5.2
+from pinned, SHA-256 verified FetchContent archives, and AsmJit 1.25.0 likewise
+(ADR-0018), with a repository-owned patch that keeps `x86::Assembler`
+inheritable. There is no `find_package` step, so the linked version cannot be
+replaced by an installed copy. Hosted CI has no preinstalled packages and
+checks out without submodules, so it exercises the same FetchContent path.
 
 Every build leg runs CTest with `--output-junit`, then uploads:
 

@@ -231,7 +231,10 @@ auto TranslateOperand(const ZydisDecodedInstruction& instruction,
       out.memory.index = RegisterName(source.mem.index);
       out.memory.scale =
           source.mem.index == ZYDIS_REGISTER_NONE ? 1 : source.mem.scale;
-      out.memory.has_displacement = source.mem.disp.has_displacement != 0;
+      // Zydis 5 dropped ZydisDecodedOperandMemDisp_::has_displacement: the
+      // presence of a displacement byte is now stated by the raw displacement
+      // size, and a value is only meaningful when those bytes exist.
+      out.memory.has_displacement = source.mem.disp.size != 0;
       out.memory.displacement =
           static_cast<std::int64_t>(source.mem.disp.value);
 

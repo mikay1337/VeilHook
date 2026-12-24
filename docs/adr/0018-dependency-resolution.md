@@ -1,12 +1,13 @@
-# ADR-0018 — Dependencies resolve through find_package, with a FetchContent fallback
+# ADR-0018 — Dependencies are built from source: pinned master archives, no find_package
 
-- Status: **Accepted**
+- Status: **Accepted** (supersedes the earlier `find_package`-first revision)
 - Date: 2026-12-22
-- Last revised: 2026-12-22
+- Last revised: 2026-12-24
 - Stage: post-1.0.0 (build hygiene)
-- Owner approval: approved (2026-12-23) for replacing vendored submodules with
-  `find_package` + `FetchContent`, and for the repo-owned
-  AsmJit-1.25 inheritance patch over patching the fork.
+- Owner approval: approved (2026-12-23) for removing vendored submodules and
+  for the repo-owned AsmJit-1.25 inheritance patch; approved (2026-12-24) for
+  dropping `find_package` entirely and tracking upstream `master` through
+  commit pins.
 
 ## 1. Context
 
@@ -19,12 +20,13 @@ after the `v1.0.0` release:
 1. **Submodules are a checkout burden** for consumers and CI: a fresh clone
    without `--recursive` gets empty directories, and the resolver treated a
    non-empty directory without `CMakeLists.txt` as a hard error.
-2. **No `find_package` path existed**, so a user who already had Zydis 4.1.1 or
-   AsmJit installed (vcpkg, Conan, a distro package, or a previous
-   `cmake --install`) still downloaded and built a second copy. That is
-   especially wrong for AsmJit, which is a *public* dependency
-   (ADR-0015): two AsmJit copies in one binary is an ODR/ABI hazard, and the
-   exported `asmjit::asmjit` target already exists in the installed package.
+2. **The build could silently use a different library than the one tested.**
+   An intermediate revision resolved through `find_package` first, so an
+   installed Zydis or AsmJit won. That is a real hazard: Zydis' 4.1.1 → 5.0.0
+   transition changed the decoder structures VeilHook reads, and AsmJit is a
+   *public* dependency (ADR-0015) where two copies in one binary is an ODR/ABI
+   hazard. The library that is linked must be the library that was built and
+   tested here.
 3. **The `thirdparty/` trees are dead weight** in the repository: three
    gitlinks plus a two-line `CMakeLists.txt` that no longer expresses policy
    on its own.
@@ -35,39 +37,60 @@ after the `v1.0.0` release:
 
 Each dependency resolves in this order, and the first match wins:
 
-1. **Explicit local source** — `VEILHOOK_ZYDIS_SOURCE_DIR`,
+1. **A target already provided by the embedding project** — `asmjit::asmjit` or
+   `Zydis::Zydis`. Nothing is fetched, validated or configured; the existing
+   target is consumed as-is. This is what `add_subdirectory(VeilHook)` callers
+   get, and it is checked with `if (TARGET ...)`, not `find_package`.
+2. **Explicit local source** — `VEILHOOK_ZYDIS_SOURCE_DIR`,
    `VEILHOOK_ZYCORE_SOURCE_DIR`, `VEILHOOK_ASMJIT_SOURCE_DIR`. A
    supplied-but-invalid path is a configure error; it never falls back to a
    different revision.
-2. **Installed package** — `find_package(zydis CONFIG)`,
-   `find_package(Zycore CONFIG)`, `find_package(asmjit CONFIG)`.
 3. **`FetchContent`** of the pinned upstream archive, verified by SHA-256.
 
 Zycore is resolved only when Zydis is built from source: an explicit
 `VEILHOOK_ZYCORE_SOURCE_DIR`, then the Zycore bundled in the local Zydis
-checkout (`<zydis>/dependencies/zycore`), then `find_package(Zycore)`, then the
-pinned Zycore 1.5.1 archive. An installed Zydis package already depends on its
-own Zycore, so nothing else is needed.
+checkout (`<zydis>/dependencies/zycore`), then the pinned Zycore archive.
 
-### 2.2 Pins
+**`find_package` is not used for the dependencies.** The only remaining
+`find_dependency` calls are inside the *installed* `VeilHookConfig.cmake`, where
+they resolve the packages that VeilHook itself installs next to it.
 
-| Component | Pin | Archive SHA-256 |
-| --- | --- | --- |
-| Zydis | upstream tag `v4.1.1` | `45c6d4d499a1cc80780f7834747c637509777c01dca1e98c5e7c0bfaccdb1514` |
-| Zycore | commit `53f6d2730d29b7d6399154501bc65c1c89f0b0fd` (1.5.1) | `20037edf4beb001eb825b99e959afb1949b7a94a1648180bc2995329275496f5` |
-| AsmJit | `mikay1337/asmjit` commit `c5e044a02494a0f01c2399940b7cd50e59880d67` (1.25.0) | `8d170bc40b5c8808ef3ebfa404e15b15f94c454f1ee4f25e4c8d9e2d9ac0fea2` |
+### 2.2 Pins: upstream `master`, locked to a commit
 
-The Zydis URL moves from the pinned commit to the release tag; the tag archive
-contains the same 4.1.1 decoder sources and does not contain its Zycore
-submodule, which is why Zycore stays pinned separately at the revision the
-4.1.1 release was built against.
+The dependency versions track upstream `master`, but each is pinned to an exact
+commit so a build cannot change without a repository change and keeps its
+integrity check (a `master` branch reference would drop the SHA-256 pin and let
+upstream break the build at any time).
 
-AsmJit keeps coming from the fork, because that is the source the project
-tested against. AsmJit 1.25 is an upstream-master snapshot (it is not a
-VeilHook-specific fork), so it is pinned to the exact commit rather than a
-branch, and the fork stream matches upstream commit-for-commit.
+| Component | Upstream master commit | Version | Archive SHA-256 |
+| --- | --- | --- | --- |
+| Zydis | `4dccded0896c210b605fad30e14548870aa27ff3` | 5.0.0 | `577ca39a22913dfe474782e53830e55c8a1773ff894caba18f6df54785379057` |
+| Zycore | `958804c4e26e72d40ac328f8a11fe3dd043fb74f` | 1.5.2 | `1063fcedad365de030110f137e910728c20a9c2f74f0288c037d6098474eccc9` |
+| AsmJit | `c5e044a02494a0f01c2399940b7cd50e59880d67` (via `mikay1337/asmjit`) | 1.25.0 | `8d170bc40b5c8808ef3ebfa404e15b15f94c454f1ee4f25e4c8d9e2d9ac0fea2` |
 
-### 2.3 Upstream patch: AsmJit 1.25 seals its emitter classes
+The Zydis archive does not contain its Zycore submodule, which is why Zycore is
+pinned separately at the revision upstream `master` builds against.
+
+AsmJit comes from the fork because that is the source the project tested
+against. That fork's `master` is a snapshot of upstream `asmjit/asmjit` master
+(commit-for-commit), so it is pinned to the exact commit rather than a branch.
+
+### 2.3 Zydis 5.0 API change
+
+Zydis 5.0 removed `ZydisDecodedOperandMemDisp_::has_displacement`; displacement
+presence is now stated by the raw displacement size. The single translation
+unit that includes Zydis (`src/platform/windows/x64/ZydisDecoder.cpp`) reads
+`mem.disp.size != 0` instead. Every other Zydis symbol the backend uses
+(`ZydisDecoderInit`, `ZydisDecoderDecodeFull`, `ZydisCalcAbsoluteAddress`,
+`ZydisRegisterGetString`, `ZydisMnemonicGetString`,
+`ZydisRegisterGetLargestEnclosing`, the encoding/attribute/register enums) is
+unchanged in 5.0.
+
+Zydis and Zycore are still built with the decoder only: encoder, formatter,
+segment API, tools, examples, tests, documentation, and shared libraries are
+all off.
+
+### 2.4 Upstream patch: AsmJit 1.25 seals its emitter classes
 
 AsmJit 1.25 declares `class ASMJIT_VIRTAPI Assembler final`
 (`asmjit/x86/x86_assembler.h`), and `Builder`/`Compiler` likewise. The public
@@ -88,68 +111,62 @@ the `x86::Assembler` declaration.
   patch.
 - An explicit `VEILHOOK_ASMJIT_SOURCE_DIR` tree is **never modified**: configure
   fails with the exact patch command to run.
-- An installed AsmJit package is checked too, because it ships its headers to
-  consumers. A package built from sealed sources is rejected with the same
-  explanation, since the consumer's `CodeBuilder` would otherwise fail in their
-  build rather than here.
+- A target provided by the embedding project is not checked or patched; the
+  embedding project owns it.
 
 The alternative — patching the fork and pinning that commit — was rejected
 because it puts a VeilHook-specific change into a third-party repository and
 makes the pin depend on someone else's branch state. A repository-owned patch
 is reviewable, reproducible, and applies to the pristine upstream archive.
 
-### 2.4 Verification that survives a package
+### 2.5 Verification after configuration
 
-`find_package` results are still checked:
+Source builds are checked, not trusted:
 
-- Zydis: the package must provide `Zydis::Zydis`; source builds are still
-  forced to static targets and checked for `ZYDIS_STATIC_BUILD`.
-- AsmJit: the package must provide `asmjit::asmjit`, must not be sealed
-  (§2.3), and must be an imported **STATIC** library (a shared AsmJit is a
-  configure error). Because upstream AsmJit ships no
-  `-config-version.cmake`, the version is read from
-  `asmjit/core/build_defs.h` (1.19+) or `asmjit/core/api-config.h` (1.18) via
-  the imported target's include directories; a mismatch with 1.25.0 is a
-  configure **warning**, since the version is a matter of the consumer's
-  chosen package, not of VeilHook's build.
-- Source builds keep the existing compile-definition and target-type checks,
-  the version check on either the 1.19+ or 1.18 tree layout, the inheritance
-  check, and the `SYSTEM` property on third-party targets.
+- Zydis and Zycore must be `STATIC_LIBRARY` targets and must define
+  `ZYDIS_STATIC_BUILD` / `ZYCORE_STATIC_BUILD`.
+- AsmJit must be a `STATIC_LIBRARY`, must define `ASMJIT_STATIC`, and must not
+  be sealed (§2.4). A local tree whose declared version, layout or assembler
+  declaration does not match the pin is a configure error.
+- Zydis and Zycore declare their version in their own `CMakeLists.txt`, which is
+  checked against the pin for both local and fetched trees.
+- Third-party targets are marked `SYSTEM`, so warning and tidy policies apply to
+  project code rather than upstream sources.
 
-### 2.5 What is removed
+### 2.6 What is removed
 
 - `thirdparty/` (gitlinks, `thirdparty/CMakeLists.txt`) and `.gitmodules`.
-- Any documentation that described submodules as the preferred path.
+- The `find_package` path and the `asmjit_DIR`/`zydis_DIR`/`Zycore_DIR`
+  plumbing in the installed-consumer test: the dependencies are now always
+  installed next to VeilHook, so the consumer finds them through the prefix.
 
-`FetchContent` keeps populating `out/build/<preset>/_deps`, and
-`add_subdirectory` keeps using the build-tree `thirdparty/` directory names for
-source builds, so nothing outside the repository changes.
+`FetchContent` populates `out/build/<preset>/_deps`, and `add_subdirectory`
+keeps using the build-tree `thirdparty/` directory names, so nothing outside
+the repository changes.
 
-### 2.6 ASan
+### 2.7 ASan
 
-An installed AsmJit is already compiled, so the sanitizer flags cannot be
-propagated to it. An ASan build with an installed AsmJit prints a status line
-that states the requirement; the source-tree path keeps propagating
-`VEILHOOK_SANITIZER_FLAGS` to the AsmJit target — this is verified by the
-`msvc-x64-asan` preset, which passes 33/33 against the fetched 1.25 tree.
+Every dependency is compiled in this build tree, so `VEILHOOK_SANITIZER_FLAGS`
+is propagated to the AsmJit target and the ABI fingerprints agree. This is
+verified by the `msvc-x64-asan` preset.
 
 ## 3. Consequences
 
-- A clone without submodules, a plain `cmake --preset`, and `vcpkg`-provided or
-  distro-provided Zydis/AsmJit all configure.
-- A developer who wants to patch a dependency sets the
+- A clone without submodules and a plain `cmake --preset` configure; no vcpkg
+  manifest or toolchain file is required.
+- A build always links the dependency version recorded here. An installed
+  Zydis or AsmJit on the machine cannot change what is built, which removes the
+  class of failure where VeilHook silently compiled against a newer decoder.
+- A developer who wants to use a different tree sets the
   `VEILHOOK_*_SOURCE_DIR` override; nothing is silently substituted.
 - The only network dependency is a `FetchContent` archive with a SHA-256 pin.
+- Updating a dependency is a deliberate, reviewable change: bump the revision,
+  the version and the archive hash in the matching `cmake/*.cmake`, then rerun
+  the suite. Following a moving `master` automatically is explicitly not a
+  goal.
 - The installed package surface is unchanged: `VeilHookConfig.cmake` still
   calls `find_dependency(asmjit CONFIG)` (and `find_dependency(zydis CONFIG)`
-  for static builds), and those packages are installed next to VeilHook when
-  built from source.
-- Because `find_package` can now win, the AsmJit API version a consumer compiles
-  against is the installed one; VeilHook warns when it differs from the tested
-  version instead of hard-failing, which keeps the resolver useful for
-  downstream packagers. The inheritance check is the one exception: a sealed
-  AsmJit cannot build VeilHook at all, so it is a hard error wherever it
-  appears.
+  for static builds), and those packages are installed next to VeilHook.
 - AsmJit 1.25 changes the ABI namespace to `asmjit::v1_25`; that is internal to
   the header macros, so no VeilHook source change is needed. The `final`
   removal does not change the AsmJit ABI — it only re-enables inheritance.
@@ -157,13 +174,17 @@ that states the requirement; the source-tree path keeps propagating
 ## 4. Verification
 
 All five presets were configured from a clean build directory and ran the full
-suite: `msvc-x64-debug` (33/33), `msvc-x64-release` (33/33),
-`msvc-x64-shared` (34/34), `clang-cl-x64-debug` (33/33), `msvc-x64-asan`
-(33/33). Both resolver paths were exercised: an installed `asmjit`/`zydis`
-package (from a prior `cmake --install`) and the `FetchContent` archives with
-`zydis_DIR`/`asmjit_DIR`/`Zycore_DIR` reported NOTFOUND.
+suite against the FetchContent archives:
 
-Negative paths were checked as well: a local source tree that still declares
-`Assembler final` and an installed package built from sealed sources both fail
-configure with the patch command in the message, and re-running the patch on an
-already-patched tree is a no-op.
+| Preset | Result |
+| --- | --- |
+| `msvc-x64-debug` | 33/33 |
+| `msvc-x64-release` | 33/33 |
+| `msvc-x64-shared` | 34/34 |
+| `clang-cl-x64-debug` | 33/33 |
+| `msvc-x64-asan` | 33/33 |
+
+The negative paths were checked as well: a local source tree that still
+declares `Assembler final` and a local tree whose Zydis/Zycore version does not
+match the pin both fail configure with the cause in the message, and
+re-running the patch on an already-patched tree is a no-op.

@@ -1,29 +1,31 @@
 #==============================================================================
-# Zydis / Zycore dependency resolution (Stage 2; ADR-0004).
+# Zydis / Zycore dependency resolution (Stage 2; ADR-0004, ADR-0018).
 #
 # Zydis is resolved in this order:
-#   1. An explicitly supplied local source directory (VEILHOOK_ZYDIS_SOURCE_DIR).
-#      A supplied-but-invalid path is a configure error; it never falls back to
-#      a different revision.
-#   2. An installed package: find_package(zydis CONFIG) picks up a Zydis
-#      installed by vcpkg, Conan, a distro package, or a previous
-#      `cmake --install` of Zydis 4.1.1.
-#   3. CMake FetchContent from the upstream v4.1.1 tag archive, verified by
-#      SHA-256.
+#   1. If the target `Zydis::Zydis` already exists (an embedding project added
+#      Zydis itself), it is used as-is.
+#   2. An explicitly supplied local source tree (VEILHOOK_ZYDIS_SOURCE_DIR).
+#      A supplied-but-invalid path or a wrong version is a configure error; it
+#      never falls back to a different revision.
+#   3. CMake FetchContent from the upstream master commit 4dccded (Zydis 5.0.0),
+#      verified by SHA-256.
 #
-# Zycore is only resolved when Zydis is built from source, in this order:
-#   1. An explicitly supplied local source directory (VEILHOOK_ZYCORE_SOURCE_DIR).
+# Zycore is resolved alongside a source-built Zydis, in this order:
+#   1. An explicitly supplied local source tree (VEILHOOK_ZYCORE_SOURCE_DIR).
 #   2. A Zycore tree bundled with the local Zydis checkout
 #      (<zydis>/dependencies/zycore).
-#   3. An installed package: find_package(Zycore CONFIG).
-#   4. CMake FetchContent from the pinned Zycore 1.5.1 archive, verified by
+#   3. CMake FetchContent from the pinned Zycore 1.5.2 archive, verified by
 #      SHA-256.
 #
+# There is deliberately no find_package() here: both libraries are built in
+# this build tree, so their target types, static configuration and sanitizer
+# flag propagation stay under this build's control and cannot drift from what
+# was tested.
+#
 # No dependency is vendored in the source tree. Zydis is added exactly once and
-# adds the already-resolved Zycore source through ZYAN_ZYCORE_PATH, or consumes
-# the installed Zycore package when ZYAN_SYSTEM_ZYCORE is on. Source builds are
-# forced to static targets and the resulting target types and static-build
-# compile definitions are checked after configuration.
+# adds the already-resolved Zycore source through ZYAN_ZYCORE_PATH. Source
+# builds are forced to static targets and the resulting target types and
+# static-build compile definitions are checked after configuration.
 #==============================================================================
 
 include_guard(GLOBAL)
@@ -31,28 +33,30 @@ include_guard(GLOBAL)
 include(FetchContent)
 include(CMakePackageConfigHelpers)
 
-# Pinned upstream archives. The revision is part of the URL and the archive
-# content is verified by SHA-256.
-set(VEILHOOK_ZYDIS_VERSION "4.1.1")
-set(VEILHOOK_ZYDIS_TAG "v4.1.1")
+# Pinned upstream archives. Each one tracks upstream `master` as of the date
+# below, locked to the exact commit and verified by SHA-256: `master` moves, so
+# a branch reference would make the build change without a repository change
+# and would silently drop the integrity check.
+set(VEILHOOK_ZYDIS_VERSION "5.0.0")
+set(VEILHOOK_ZYDIS_REVISION "4dccded0896c210b605fad30e14548870aa27ff3")
 set(VEILHOOK_ZYDIS_ARCHIVE_URL
-    "https://github.com/zyantific/zydis/archive/refs/tags/${VEILHOOK_ZYDIS_TAG}.tar.gz")
+    "https://github.com/zyantific/zydis/archive/${VEILHOOK_ZYDIS_REVISION}.tar.gz")
 set(VEILHOOK_ZYDIS_ARCHIVE_SHA256
-    "45c6d4d499a1cc80780f7834747c637509777c01dca1e98c5e7c0bfaccdb1514")
+    "577ca39a22913dfe474782e53830e55c8a1773ff894caba18f6df54785379057")
 
-# Zydis' tag archive does not contain its Zycore submodule, so Zycore is pinned
-# separately at the 1.5.1 revision the v4.1.1 release was built against.
-set(VEILHOOK_ZYCORE_VERSION "1.5.1")
-set(VEILHOOK_ZYCORE_REVISION "53f6d2730d29b7d6399154501bc65c1c89f0b0fd")
+# Zydis' archive does not contain its Zycore submodule, so Zycore is pinned
+# separately to the revision upstream `master` was built against.
+set(VEILHOOK_ZYCORE_VERSION "1.5.2")
+set(VEILHOOK_ZYCORE_REVISION "958804c4e26e72d40ac328f8a11fe3dd043fb74f")
 set(VEILHOOK_ZYCORE_ARCHIVE_URL
     "https://github.com/zyantific/zycore-c/archive/${VEILHOOK_ZYCORE_REVISION}.tar.gz")
 set(VEILHOOK_ZYCORE_ARCHIVE_SHA256
-    "20037edf4beb001eb825b99e959afb1949b7a94a1648180bc2995329275496f5")
+    "1063fcedad365de030110f137e910728c20a9c2f74f0288c037d6098474eccc9")
 
 set(VEILHOOK_ZYDIS_SOURCE_DIR "" CACHE PATH
-    "Explicit local Zydis ${VEILHOOK_ZYDIS_VERSION} source tree; empty uses an installed Zydis package or fetches the ${VEILHOOK_ZYDIS_TAG} archive")
+    "Explicit local Zydis ${VEILHOOK_ZYDIS_VERSION} source tree; empty fetches the pinned master archive")
 set(VEILHOOK_ZYCORE_SOURCE_DIR "" CACHE PATH
-    "Explicit local Zycore ${VEILHOOK_ZYCORE_VERSION} source tree; empty uses an installed Zycore package or fetches the pinned archive")
+    "Explicit local Zycore ${VEILHOOK_ZYCORE_VERSION} source tree; empty uses the one bundled with a local Zydis tree or fetches the pinned archive")
 
 #------------------------------------------------------------------------------
 # Local source inspection helpers
@@ -89,7 +93,7 @@ function(veilhook_validate_project_version source_dir project expected_version o
             "at a compatible tree.")
     endif()
 
-    set(${out_version} "${_found}" PARENT_SCOPE)
+    set(${out_version} "${expected_version}" PARENT_SCOPE)
 endfunction()
 
 #------------------------------------------------------------------------------
@@ -100,42 +104,37 @@ set(_veilhook_zydis_dir "")
 set(_veilhook_zydis_version "")
 set(_veilhook_zydis_origin "")
 set(_veilhook_zydis_external FALSE)
-set(_veilhook_zydis_local FALSE)
 
-if (NOT VEILHOOK_ZYDIS_SOURCE_DIR STREQUAL "")
+if (TARGET Zydis::Zydis)
+    # An embedding project already added Zydis. Nothing to fetch, validate or
+    # configure; the existing target is consumed as-is.
+    set(_veilhook_zydis_origin "provided by the embedding project")
+    set(_veilhook_zydis_external TRUE)
+elseif (NOT VEILHOOK_ZYDIS_SOURCE_DIR STREQUAL "")
     veilhook_validate_project_version(
         "${VEILHOOK_ZYDIS_SOURCE_DIR}" Zydis "${VEILHOOK_ZYDIS_VERSION}"
         _veilhook_zydis_version)
     set(_veilhook_zydis_dir "${VEILHOOK_ZYDIS_SOURCE_DIR}")
     set(_veilhook_zydis_origin "local override: ${_veilhook_zydis_dir}")
-    set(_veilhook_zydis_local TRUE)
 else()
-    find_package(zydis ${VEILHOOK_ZYDIS_VERSION} CONFIG QUIET)
-    if (zydis_FOUND AND TARGET Zydis::Zydis)
-        set(_veilhook_zydis_version "${zydis_VERSION}")
-        set(_veilhook_zydis_origin
-            "installed package: ${zydis_DIR}")
-        set(_veilhook_zydis_external TRUE)
-    else()
-        FetchContent_Declare(veilhook_zydis
-            URL "${VEILHOOK_ZYDIS_ARCHIVE_URL}"
-            URL_HASH "SHA256=${VEILHOOK_ZYDIS_ARCHIVE_SHA256}"
-            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-            SOURCE_SUBDIR "cmake/no-project")
-        FetchContent_MakeAvailable(veilhook_zydis)
-        FetchContent_GetProperties(veilhook_zydis)
-        if (NOT DEFINED veilhook_zydis_SOURCE_DIR)
-            message(FATAL_ERROR
-                "VeilHook dependency Zydis: FetchContent did not provide a "
-                "source directory.")
-        endif()
-        set(_veilhook_zydis_dir "${veilhook_zydis_SOURCE_DIR}")
-        veilhook_validate_project_version(
-            "${_veilhook_zydis_dir}" Zydis "${VEILHOOK_ZYDIS_VERSION}"
-            _veilhook_zydis_version)
-        set(_veilhook_zydis_origin
-            "FetchContent ${VEILHOOK_ZYDIS_ARCHIVE_URL} (SHA-256 verified)")
+    FetchContent_Declare(veilhook_zydis
+        URL "${VEILHOOK_ZYDIS_ARCHIVE_URL}"
+        URL_HASH "SHA256=${VEILHOOK_ZYDIS_ARCHIVE_SHA256}"
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        SOURCE_SUBDIR "cmake/no-project")
+    FetchContent_MakeAvailable(veilhook_zydis)
+    FetchContent_GetProperties(veilhook_zydis)
+    if (NOT DEFINED veilhook_zydis_SOURCE_DIR)
+        message(FATAL_ERROR
+            "VeilHook dependency Zydis: FetchContent did not provide a "
+            "source directory.")
     endif()
+    set(_veilhook_zydis_dir "${veilhook_zydis_SOURCE_DIR}")
+    veilhook_validate_project_version(
+        "${_veilhook_zydis_dir}" Zydis "${VEILHOOK_ZYDIS_VERSION}"
+        _veilhook_zydis_version)
+    set(_veilhook_zydis_origin
+        "FetchContent ${VEILHOOK_ZYDIS_ARCHIVE_URL} (SHA-256 verified)")
 endif()
 
 #------------------------------------------------------------------------------
@@ -147,7 +146,6 @@ endif()
 set(_veilhook_zycore_dir "")
 set(_veilhook_zycore_version "")
 set(_veilhook_zycore_origin "")
-set(_veilhook_zycore_external FALSE)
 
 if (NOT _veilhook_zydis_external)
     if (NOT VEILHOOK_ZYCORE_SOURCE_DIR STREQUAL "")
@@ -172,18 +170,8 @@ if (NOT _veilhook_zydis_external)
         endif()
     endif()
 
-    # 2. Installed Zycore package.
+    # 2. Pinned FetchContent archive.
     if (_veilhook_zycore_dir STREQUAL "")
-        find_package(Zycore ${VEILHOOK_ZYCORE_VERSION} CONFIG QUIET)
-        if (Zycore_FOUND AND TARGET Zycore::Zycore)
-            set(_veilhook_zycore_version "${Zycore_VERSION}")
-            set(_veilhook_zycore_origin "installed package: ${Zycore_DIR}")
-            set(_veilhook_zycore_external TRUE)
-        endif()
-    endif()
-
-    # 3. Pinned FetchContent archive.
-    if (_veilhook_zycore_dir STREQUAL "" AND NOT _veilhook_zycore_external)
         FetchContent_Declare(veilhook_zycore
             URL "${VEILHOOK_ZYCORE_ARCHIVE_URL}"
             URL_HASH "SHA256=${VEILHOOK_ZYCORE_ARCHIVE_SHA256}"
@@ -226,21 +214,15 @@ if (NOT _veilhook_zydis_external)
     set(ZYDIS_FEATURE_DECODER ON CACHE BOOL "Enable Zydis decoder" FORCE)
     set(ZYDIS_FEATURE_ENCODER OFF CACHE BOOL "Disable unused Zydis encoder" FORCE)
     set(ZYDIS_FEATURE_FORMATTER OFF CACHE BOOL "Disable unused Zydis formatter" FORCE)
+    set(ZYDIS_FEATURE_SEGMENT OFF CACHE BOOL "Disable unused Zydis segment API" FORCE)
     set(ZYDIS_FEATURE_AVX512 ON CACHE BOOL "Keep EVEX/AVX-512 decoding" FORCE)
 
     # Zydis must never pull an unpinned system/submodule Zycore on its own: it
-    # either consumes the resolved source below exactly once, or the installed
-    # package that was already found.
-    if (_veilhook_zycore_external)
-        set(ZYAN_SYSTEM_ZYCORE ON CACHE BOOL "Use installed Zycore" FORCE)
-        # Drop any explicit path so Zydis keeps its own default (the bundled
-        # submodule path), which its locate_zycore() treats as "not set".
-        unset(ZYAN_ZYCORE_PATH CACHE)
-    else()
-        set(ZYAN_SYSTEM_ZYCORE OFF CACHE BOOL "Use system Zycore" FORCE)
-        set(ZYAN_ZYCORE_PATH "${_veilhook_zycore_dir}" CACHE PATH
-            "Validated local Zycore source directory" FORCE)
-    endif()
+    # consumes the resolved source exactly once. Keeping ZYAN_SYSTEM_ZYCORE off
+    # also stops its locate_zycore() from falling back to find_package(Zycore).
+    set(ZYAN_SYSTEM_ZYCORE OFF CACHE BOOL "Use system Zycore" FORCE)
+    set(ZYAN_ZYCORE_PATH "${_veilhook_zycore_dir}" CACHE PATH
+        "Validated local Zycore source directory" FORCE)
 
     # Zycore has no option for its unconditional Doxygen lookup; suppress it
     # only while its project is being configured.
@@ -281,9 +263,7 @@ function(veilhook_require_static_dependency target required_definition)
 endfunction()
 
 if (NOT _veilhook_zydis_external)
-    if (NOT _veilhook_zycore_external)
-        veilhook_require_static_dependency(Zycore ZYCORE_STATIC_BUILD)
-    endif()
+    veilhook_require_static_dependency(Zycore ZYCORE_STATIC_BUILD)
     veilhook_require_static_dependency(Zydis ZYDIS_STATIC_BUILD)
 
     # Upstream Zydis creates the actual target "Zydis" but no namespaced alias;
@@ -297,11 +277,7 @@ if (NOT _veilhook_zydis_external)
     # backend translation unit; mark them as system headers so warning/tidy
     # policies apply to project code rather than upstream sources (imported
     # targets behave this way by default, but in-tree targets do not).
-    set(_veilhook_zydis_system_targets Zydis)
-    if (NOT _veilhook_zycore_external)
-        list(APPEND _veilhook_zydis_system_targets Zycore)
-    endif()
-    set_target_properties(${_veilhook_zydis_system_targets} PROPERTIES SYSTEM TRUE)
+    set_target_properties(Zydis Zycore PROPERTIES SYSTEM TRUE)
 endif()
 
 if (NOT TARGET Zydis::Zydis)
@@ -311,16 +287,15 @@ endif()
 #------------------------------------------------------------------------------
 # Install the static Zycore package for installed consumers
 #
-# Only needed when Zycore was built from source: Zydis adds it with
-# EXCLUDE_FROM_ALL, which suppresses Zycore's own install rules. Zydis'
-# installed package calls find_dependency(Zycore), and VeilHook's installed
-# static target links Zydis::Zydis, so Zycore's static archive, headers and
-# config must be installed next to Zydis. Reproduce that package surface here
-# from the already-validated target so an installed VeilHook needs no developer
-# build tree. An installed Zycore package is already complete.
+# Zydis adds Zycore with EXCLUDE_FROM_ALL, which suppresses Zycore's own
+# install rules. Zydis' installed package calls find_dependency(Zycore), and
+# VeilHook's installed static target links Zydis::Zydis, so Zycore's static
+# archive, headers and config must be installed next to Zydis. Reproduce that
+# package surface here from the already-validated target so an installed
+# VeilHook needs no developer build tree.
 #------------------------------------------------------------------------------
 
-if (NOT _veilhook_zydis_external AND NOT _veilhook_zycore_external)
+if (NOT _veilhook_zydis_external)
     configure_package_config_file(
         cmake/zycore-config.cmake.in
         "${CMAKE_BINARY_DIR}/zycore-config.cmake"

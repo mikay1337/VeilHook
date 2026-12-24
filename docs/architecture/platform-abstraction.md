@@ -139,8 +139,10 @@ rather than a warning.
 - **Stage 1:** Win32 x64 memory backend and `UnsupportedMemoryOperations`.
 - **Stage 2:** Zydis-backed x64 decoder, project-owned metadata, bounded decode,
   branch/RIP-relative classification, explicit unsupported classification.
-  Zydis 4.1.1 / Zycore 1.5.1 are resolved locally or by pinned SHA-256
-  FetchContent archives, built statically, and linked privately.
+  Zydis / Zycore are resolved by explicit source or pinned SHA-256
+  FetchContent archives, built statically, and linked privately. The version is
+  the upstream `master` commit pinned in `cmake/zydis.cmake` (current pin:
+  Zydis 5.0.0 / Zycore 1.5.2).
 - **Stage 3–4:** relocation/trampoline construction, patch transactions and
   Windows x64 thread coordination.
 - **Stage 5–8:** coldpatch function hooks, capturing/`HookContext` dispatch,

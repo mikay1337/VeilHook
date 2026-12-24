@@ -40,12 +40,6 @@ if (DEFINED CMAKE_MAKE_PROGRAM AND NOT "${CMAKE_MAKE_PROGRAM}" STREQUAL "")
     list(APPEND configure_args "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}")
 endif()
 
-# Dependency packages resolved through find_package in the parent build are not
-# installed into PREFIX, so pass their package directories along (ADR-0018).
-if (DEFINED EXTRA_CONFIGURE_ARGS)
-    list(APPEND configure_args ${EXTRA_CONFIGURE_ARGS})
-endif()
-
 execute_process(
     COMMAND "${CMAKE_COMMAND}" ${configure_args}
     RESULT_VARIABLE configure_result

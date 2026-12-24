@@ -279,12 +279,14 @@ runs the examples and benchmark tool by default; disable them with
 `-DVEILHOOK_BUILD_EXAMPLES=OFF` / `-DVEILHOOK_BUILD_BENCHMARKS=OFF`.
 
 No dependency manager or toolchain file is required, and no dependency source is
-vendored in this repository. CMake resolves each dependency itself: an installed
-package is used when one is found (`find_package(zydis CONFIG)`,
-`find_package(asmjit CONFIG)`), otherwise the pinned upstream archives are
-fetched with `FetchContent` and verified by SHA-256 — Zydis `v4.1.1` with Zycore
-1.5.1, and AsmJit 1.25.0 from `mikay1337/asmjit` (with the repository patch
-that keeps the public `CodeBuilder` inheritable). Zydis is linked PRIVATE;
+vendored in this repository. CMake builds every dependency itself: the pinned
+upstream archives are fetched with `FetchContent` and verified by SHA-256 —
+Zydis 5.0.0 (upstream `master` commit), Zycore 1.5.2, and AsmJit 1.25.0 from
+`mikay1337/asmjit` (with the repository patch that keeps the public
+`CodeBuilder` inheritable). No `find_package` is used: the library always links
+the revision this repository pins, so an installed copy cannot change the build.
+An embedding project that already provides the `Zydis::Zydis` or
+`asmjit::asmjit` target keeps its own copy. Zydis is linked PRIVATE;
 AsmJit is a PUBLIC installed dependency because the public `CodeBuilder`
 derives from `asmjit::x86::Assembler`. Test-only Snitch v1.3.2 is fetched only
 for the test suite and is not installed. See

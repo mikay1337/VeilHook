@@ -12,12 +12,12 @@
 Modern C++23, in-process function and execution-flow hooking library for
 Windows x64.
 
-**Status: v1.0.1 released (2026-12-24)** - maintenance release; the public API
-and ABI are unchanged from v1.0.0. Windows x64, MSVC ABI, C++23, static and
-shared. The annotated tag `v1.0.1` and its GitHub Release carry the
+**Status: v1.1.0 released (2026-12-24)** - dependency layer modernisation; the
+public API is unchanged from v1.0.x. Windows x64, MSVC ABI, C++23, static and
+shared. The annotated tag `v1.1.0` and its GitHub Release carry the
 static/shared ZIPs, checksums, and release notes. See the
-[v1.0.1 release notes](docs/releases/v1.0.1.md), the
-[v1.0.0 release notes](docs/releases/v1.0.0.md), and the
+[v1.1.0 release notes](docs/releases/v1.1.0.md), the
+[v1.0.1 release notes](docs/releases/v1.0.1.md), and the
 [release-readiness report](docs/implementation/release-readiness-v1.0.md).
 
 This document summarises the shipped public surface. The authoritative contract
@@ -337,6 +337,7 @@ recorded local Release run.
 - [`docs/implementation/stage-reports/`](docs/implementation/stage-reports/) — per-stage evidence.
 - [`docs/implementation/release-readiness-v1.0.md`](docs/implementation/release-readiness-v1.0.md) — release gate, limitations, and owner review.
 - [`docs/implementation/v1.0-api-abi-review.md`](docs/implementation/v1.0-api-abi-review.md) — v1.0 API/ABI review.
+- [`docs/releases/v1.1.0.md`](docs/releases/v1.1.0.md) - v1.1.0 release notes, publication status, and artifacts.
 - [`docs/releases/v1.0.1.md`](docs/releases/v1.0.1.md) - v1.0.1 release notes, publication status, and artifacts.
 - [`docs/releases/v1.0.0.md`](docs/releases/v1.0.0.md) - v1.0.0 release notes, publication status, and artifacts.
 - [`docs/releases/v1.0.0-approval.md`](docs/releases/v1.0.0-approval.md) - owner approval and release authorization record.
